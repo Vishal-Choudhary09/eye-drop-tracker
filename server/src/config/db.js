@@ -1,3 +1,4 @@
+const dns = require('dns');
 const mongoose = require('mongoose');
 
 async function connectDB() {
@@ -22,9 +23,25 @@ async function connectDB() {
     console.warn('[db] MongoDB disconnected');
   });
 
-  await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 10000
-  });
+  try {
+    await mongoose.connect(uri, {
+      serverSelectionTimeoutMS: 10000
+    });
+  } catch (err) {
+    // Some local/ISP DNS servers reject mongodb+srv SRV lookups on Windows; retry with public DNS
+    const isSrvLookupError =
+      uri.startsWith('mongodb+srv://') &&
+      typeof err.message === 'string' &&
+      err.message.includes('querySrv');
+
+    if (!isSrvLookupError) throw err;
+
+    console.warn('[db] SRV DNS lookup failed with system DNS, retrying with 8.8.8.8 / 1.1.1.1...');
+    dns.setServers(['8.8.8.8', '1.1.1.1']);
+    await mongoose.connect(uri, {
+      serverSelectionTimeoutMS: 10000
+    });
+  }
 }
 
 function getDbState() {
