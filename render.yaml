@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: eye-drop-tracker
+    runtime: node
+    plan: free
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: AUTO_SEED
+        value: "true"
+      - key: ADMIN_USERNAME
+        value: abcd
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: RESET_ADMIN_FROM_ENV
+        value: "false"
+      - key: ENCRYPTION_KEY
+        generateValue: true
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false
