@@ -69,13 +69,104 @@ async function sendNotification(config, title, message, options = {}) {
 
   if (channel === 'email') {
     const to = String(target || '').trim();
+    const rawHost = String(emailHost || process.env.SMTP_HOST || 'resend').trim();
+    const hostLower = rawHost.toLowerCase();
+    const rawKey = String(apiKey || process.env.RESEND_API_KEY || process.env.BREVO_API_KEY || process.env.SMTP_PASS || '').trim();
+    const fromEmail = String(emailFrom || process.env.EMAIL_FROM || process.env.SMTP_USER || '').trim();
+    const html = buildEmailHtml(title, message);
+    const plainText = `${title}\n\n${message}`;
+
     if (!EMAIL_REGEX.test(to)) {
       throw new Error('Enter a valid recipient email address (e.g. you@gmail.com).');
     }
 
-    const host = String(emailHost || process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+    // 1. Google Apps Script HTTPS Webhook (100% free Gmail over port 443 — never blocked on Render!)
+    if (hostLower === 'apps-script' || /^https:\/\/script\.google\.com\/macros\//i.test(rawHost)) {
+      if (!/^https:\/\/script\.google\.com\/macros\//i.test(rawHost)) {
+        throw new Error('Paste your deployed Google Apps Script Web App URL (starts with https://script.google.com/macros/).');
+      }
+      const res = await fetchWithTimeout(rawHost, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to,
+          subject: title,
+          text: plainText,
+          html,
+          secret: rawKey || undefined
+        })
+      });
+      const txt = await res.text().catch(() => '');
+      if (!res.ok) {
+        throw new Error(`Apps Script error (${res.status}): ${txt.slice(0, 140) || 'failed to send'}`);
+      }
+      if (/error/i.test(txt) && !/"ok"\s*:\s*true/i.test(txt)) {
+        throw new Error(`Apps Script error: ${txt.slice(0, 140)}`);
+      }
+      return { ok: true, channel: 'email', provider: 'apps-script' };
+    }
+
+    // 2. Resend HTTPS API (100 free/day over port 443 — works on Render Free Tier!)
+    if (hostLower === 'resend' || rawKey.startsWith('re_')) {
+      const resendKey = String(apiKey || process.env.RESEND_API_KEY || '').trim();
+      if (!resendKey) {
+        throw new Error('Enter your Resend API key (starts with re_...). Get a free key at resend.com.');
+      }
+      const fromAddr = fromEmail && EMAIL_REGEX.test(fromEmail)
+        ? `DropTrack <${fromEmail}>`
+        : 'DropTrack <onboarding@resend.dev>';
+      const res = await fetchWithTimeout('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          from: fromAddr,
+          to: [to],
+          subject: title,
+          text: plainText,
+          html
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || `Resend error (${res.status})`);
+      }
+      return { ok: true, channel: 'email', provider: 'resend' };
+    }
+
+    // 3. Brevo HTTPS API (300 free/day over port 443 — sends to any verified email on Render Free!)
+    if (hostLower === 'brevo' || rawKey.startsWith('xkeysib-')) {
+      const brevoKey = String(apiKey || process.env.BREVO_API_KEY || '').trim();
+      if (!brevoKey) {
+        throw new Error('Enter your Brevo API key (starts with xkeysib-...). Get a free key at brevo.com.');
+      }
+      const senderEmail = fromEmail && EMAIL_REGEX.test(fromEmail) ? fromEmail : to;
+      const res = await fetchWithTimeout('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoKey,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          sender: { name: 'DropTrack', email: senderEmail },
+          to: [{ email: to }],
+          subject: title,
+          textContent: plainText,
+          htmlContent: html
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || `Brevo error (${res.status})`);
+      }
+      return { ok: true, channel: 'email', provider: 'brevo' };
+    }
+
+    // 4. Standard SMTP fallback (works locally or on paid Render plans; blocked on Render Free Tier)
     const port = Number(emailPort || process.env.SMTP_PORT || 465);
-    const user = String(emailFrom || process.env.SMTP_USER || to).trim();
+    const user = String(fromEmail || process.env.SMTP_USER || to).trim();
     const pass = String(apiKey || process.env.SMTP_PASS || '').replace(/\s+/g, '');
     const fromAddr = String(process.env.EMAIL_FROM || user).trim();
 
@@ -84,12 +175,12 @@ async function sendNotification(config, title, message, options = {}) {
     }
     if (!pass) {
       throw new Error(
-        'SMTP / Gmail App Password is required. Generate a 16-character App Password in Google Account → Security.'
+        'SMTP / Gmail App Password is required. Note: Render Free Tier blocks SMTP ports 465/587 — switch provider to Resend, Brevo, or Google Apps Script.'
       );
     }
 
     const transporter = nodemailer.createTransport({
-      host,
+      host: rawHost,
       port,
       secure: port === 465,
       auth: { user, pass },
@@ -103,19 +194,24 @@ async function sendNotification(config, title, message, options = {}) {
         from: `"DropTrack" <${fromAddr}>`,
         to,
         subject: title,
-        text: `${title}\n\n${message}`,
-        html: buildEmailHtml(title, message)
+        text: plainText,
+        html
       });
     } catch (err) {
       const msg = String(err.message || 'SMTP send failed');
+      if (/timeout|etimedout|econnrefused/i.test(msg)) {
+        throw new Error(
+          'SMTP connection timed out — Render Free Tier blocks ports 465 & 587. Switch Email Provider to "Resend (HTTPS)", "Brevo (HTTPS)", or "Google Apps Script" which work free on Render!'
+        );
+      }
       if (/535|invalid login|username and password/i.test(msg)) {
         throw new Error(
-          'Email login failed. For Gmail, enable 2-Step Verification and use a 16-character App Password (not your regular password).'
+          'Email login failed. For Gmail SMTP, use a 16-character App Password (not your regular password).'
         );
       }
       throw new Error(`Email error: ${msg.slice(0, 160)}`);
     }
-    return { ok: true, channel: 'email' };
+    return { ok: true, channel: 'email', provider: 'smtp' };
   }
 
   if (channel === 'ntfy') {

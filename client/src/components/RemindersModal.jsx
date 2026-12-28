@@ -21,14 +21,14 @@ import { api } from '../api';
 const CHANNEL_OPTIONS = [
   {
     id: 'email',
-    name: 'Email (Gmail / SMTP)',
-    badge: '100% Free • Very Reliable',
+    name: 'Email (Free HTTPS)',
+    badge: '100% Free • Works on Render',
     icon: Mail,
-    desc: 'Automatically sends formatted reminder emails when any eye drop is due. Works free forever with Gmail App Password.',
+    desc: 'Render Free Tier blocks SMTP ports 465/587, so use HTTPS email below (Resend, Brevo, or free Google Apps Script Gmail).',
     steps: [
-      'Open Google Account → Security → turn ON 2-Step Verification.',
-      'Search "App passwords" → create one named "DropTrack" → copy the 16-letter code.',
-      'Enter your email + that 16-letter App Password below, Save, and Send Test Alert.'
+      'Pick Resend (100 free/day), Brevo (300 free/day), or Google Apps Script (free Gmail).',
+      'Paste your recipient email + API key (or Web App URL).',
+      'Click Save Reminders, then Send Test Alert.'
     ]
   },
   {
@@ -114,7 +114,7 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
   const [apiKey, setApiKey] = useState('');
   const [target, setTarget] = useState('');
   const [emailFrom, setEmailFrom] = useState('');
-  const [emailHost, setEmailHost] = useState('smtp.gmail.com');
+  const [emailHost, setEmailHost] = useState('resend');
   const [emailPort, setEmailPort] = useState(465);
   const [smtpEnvConfigured, setSmtpEnvConfigured] = useState(false);
   const [hasPhone, setHasPhone] = useState(false);
@@ -521,87 +521,194 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
                 ))}
               </ol>
 
-              {channel === 'email' && (
-                <div className="space-y-3">
-                  {smtpEnvConfigured && (
-                    <div className="rounded-lg bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      Server SMTP credentials detected in environment variables — just enter recipient email below!
-                    </div>
-                  )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                        Send Reminder To (Email)
-                      </label>
-                      <input
-                        type="email"
-                        value={target}
-                        onChange={(e) => setTarget(e.target.value)}
-                        placeholder="you@gmail.com"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                        Gmail App Password{' '}
-                        {hasApiKey && (
-                          <span className="font-normal text-emerald-600">(Saved {apiKeyMasked})</span>
-                        )}
-                      </label>
-                      <input
-                        type="password"
-                        value={apiKey}
-                        onChange={(e) => setApiKey(e.target.value)}
-                        placeholder={
-                          hasApiKey
-                            ? 'Leave blank to keep saved'
-                            : '16-char App Password'
-                        }
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                      />
-                    </div>
-                  </div>
+              {channel === 'email' && (() => {
+                const emailMode = emailHost === 'resend'
+                  ? 'resend'
+                  : emailHost === 'brevo'
+                  ? 'brevo'
+                  : emailHost.startsWith('https://script.google.com/') || emailHost === 'apps-script'
+                  ? 'apps-script'
+                  : 'smtp';
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="sm:col-span-1">
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                        Sender Email (optional)
-                      </label>
-                      <input
-                        type="email"
-                        value={emailFrom}
-                        onChange={(e) => setEmailFrom(e.target.value)}
-                        placeholder="Same as above"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                      />
+                const appsScriptCode = `function doPost(e) {\n  var d = JSON.parse(e.postData.contents);\n  MailApp.sendEmail({ to: d.to, subject: d.subject, body: d.text, htmlBody: d.html });\n  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);\n}`;
+
+                return (
+                  <div className="space-y-3">
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+                      <strong>Why Gmail SMTP fails on Render Free:</strong> Render blocks outbound SMTP ports <code>25/465/587</code>. Use <strong>Resend</strong>, <strong>Brevo</strong>, or <strong>Google Apps Script</strong> below (all send over HTTPS port <code>443</code>!).
                     </div>
+
+                    {smtpEnvConfigured && (
+                      <div className="rounded-lg bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        Server email credentials detected in environment variables!
+                      </div>
+                    )}
+
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                        SMTP Host
+                        Email Provider
                       </label>
-                      <input
-                        type="text"
-                        value={emailHost}
-                        onChange={(e) => setEmailHost(e.target.value)}
-                        placeholder="smtp.gmail.com"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                      />
+                      <select
+                        value={emailMode}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === 'resend') setEmailHost('resend');
+                          else if (v === 'brevo') setEmailHost('brevo');
+                          else if (v === 'apps-script') setEmailHost('apps-script');
+                          else setEmailHost('smtp.gmail.com');
+                        }}
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <option value="apps-script">Google Apps Script — Free Gmail over HTTPS (Recommended!)</option>
+                        <option value="resend">Resend API (HTTPS — 100 free emails/day)</option>
+                        <option value="brevo">Brevo API (HTTPS — 300 free emails/day)</option>
+                        <option value="smtp">Gmail SMTP (Works locally / paid Render only)</option>
+                      </select>
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                        Port
-                      </label>
-                      <input
-                        type="number"
-                        value={emailPort}
-                        onChange={(e) => setEmailPort(e.target.value)}
-                        placeholder="465"
-                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                      />
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          Send Reminder To (Email)
+                        </label>
+                        <input
+                          type="email"
+                          value={target}
+                          onChange={(e) => setTarget(e.target.value)}
+                          placeholder="you@gmail.com"
+                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                        />
+                      </div>
+
+                      {emailMode !== 'apps-script' && (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            {emailMode === 'resend'
+                              ? 'Resend API Key'
+                              : emailMode === 'brevo'
+                              ? 'Brevo API Key'
+                              : 'Gmail App Password'}{' '}
+                            {hasApiKey && (
+                              <span className="font-normal text-emerald-600">(Saved {apiKeyMasked})</span>
+                            )}
+                          </label>
+                          <input
+                            type="password"
+                            value={apiKey}
+                            onChange={(e) => setApiKey(e.target.value)}
+                            placeholder={
+                              hasApiKey
+                                ? 'Leave blank to keep saved'
+                                : emailMode === 'resend'
+                                ? 're_xxxxxxxxx'
+                                : emailMode === 'brevo'
+                                ? 'xkeysib-xxxxxx'
+                                : '16-char App Password'
+                            }
+                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                          />
+                        </div>
+                      )}
+
+                      {emailMode === 'apps-script' && (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            Apps Script Web App URL
+                          </label>
+                          <input
+                            type="url"
+                            value={emailHost === 'apps-script' ? '' : emailHost}
+                            onChange={(e) => setEmailHost(e.target.value)}
+                            placeholder="https://script.google.com/macros/s/.../exec"
+                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                          />
+                        </div>
+                      )}
                     </div>
+
+                    {emailMode === 'apps-script' && (
+                      <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] space-y-1.5 dark:border-slate-700 dark:bg-slate-900">
+                        <div className="flex items-center justify-between gap-2 font-semibold text-slate-700 dark:text-slate-200">
+                          <span>1-minute free Gmail setup (script.google.com)</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(appsScriptCode);
+                              onNotify?.('Copied Apps Script code!');
+                            }}
+                            className="rounded bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700 hover:bg-teal-100 dark:bg-teal-950 dark:text-teal-300"
+                          >
+                            Copy Code
+                          </button>
+                        </div>
+                        <pre className="overflow-x-auto rounded bg-slate-900 p-2 text-[10px] text-emerald-300 leading-snug">
+                          {appsScriptCode}
+                        </pre>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Open <strong>script.google.com</strong> → New Project → paste code →{' '}
+                          <strong>Deploy → New deployment → Web app</strong> (Execute as: <em>Me</em>, Access: <em>Anyone</em>) → copy URL above.
+                        </p>
+                      </div>
+                    )}
+
+                    {(emailMode === 'brevo' || emailMode === 'resend') && (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          Verified Sender Email (optional for Resend, recommended for Brevo)
+                        </label>
+                        <input
+                          type="email"
+                          value={emailFrom}
+                          onChange={(e) => setEmailFrom(e.target.value)}
+                          placeholder={emailMode === 'resend' ? 'Blank uses onboarding@resend.dev' : 'you@gmail.com'}
+                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                        />
+                      </div>
+                    )}
+
+                    {emailMode === 'smtp' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="sm:col-span-1">
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            Sender Email
+                          </label>
+                          <input
+                            type="email"
+                            value={emailFrom}
+                            onChange={(e) => setEmailFrom(e.target.value)}
+                            placeholder="Same as above"
+                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            SMTP Host
+                          </label>
+                          <input
+                            type="text"
+                            value={emailHost}
+                            onChange={(e) => setEmailHost(e.target.value)}
+                            placeholder="smtp.gmail.com"
+                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            Port
+                          </label>
+                          <input
+                            type="number"
+                            value={emailPort}
+                            onChange={(e) => setEmailPort(e.target.value)}
+                            placeholder="587"
+                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {channel === 'ntfy' && (
                 <div>
