@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const express = require('express');
 const {
   CHANNELS,
@@ -11,6 +12,11 @@ const {
   runReminderCheckForSettings,
   runAllReminders
 } = require('../utils/reminderSender');
+const {
+  handleTelegramUpdate,
+  connectTelegramWebhook,
+  disconnectTelegramWebhook
+} = require('../utils/telegramBot');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -43,7 +49,30 @@ router.post('/tick', async (req, res, next) => {
   }
 });
 
-// All remaining reminder routes require user login
+// Telegram Secured Data Bot webhook (verified by secret token header + strict Chat ID allowlist)
+router.post('/telegram/webhook/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ ok: false });
+    }
+    const doc = await ReminderSettings.findOne({ userId });
+    if (!doc) {
+      return res.status(404).json({ ok: false });
+    }
+    const secretHeader = req.headers['x-telegram-bot-api-secret-token'];
+    const result = await handleTelegramUpdate(doc, req.body, secretHeader);
+    if (result.unauthorized) {
+      return res.status(403).json({ ok: false, error: 'Unauthorized' });
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('[telegram-bot] Webhook error:', err.message);
+    return res.status(200).json({ ok: true });
+  }
+});
+
+// All remaining reminder & bot management routes require authenticated login
 router.use(requireAuth);
 
 async function getOrCreateSettings(userId) {
@@ -77,6 +106,7 @@ router.put('/', async (req, res, next) => {
       phone,
       apiKey,
       target,
+      maskNamesInAlerts,
       timezoneOffsetMinutes,
       dayStartHour,
       dayEndHour,
@@ -94,6 +124,10 @@ router.put('/', async (req, res, next) => {
       doc.enabled = enabled;
     }
 
+    if (typeof maskNamesInAlerts === 'boolean') {
+      doc.maskNamesInAlerts = maskNamesInAlerts;
+    }
+
     // Preserve previously stored encrypted secret if client leaves field blank
     doc.phone = phone !== undefined && String(phone).trim() !== '' ? String(phone).trim() : existing.phone;
     doc.apiKey = apiKey !== undefined && String(apiKey).trim() !== '' ? String(apiKey).trim() : existing.apiKey;
@@ -102,12 +136,16 @@ router.put('/', async (req, res, next) => {
     } else {
       doc.target = existing.target;
     }
+    doc.botWebhookSecret = existing.botWebhookSecret || '';
 
     // Allow explicit clearing when requested
     if (req.body.clearSecrets === true) {
       doc.phone = '';
       doc.apiKey = '';
       doc.target = '';
+      doc.botWebhookSecret = '';
+      doc.botConnected = false;
+      doc.botUsername = '';
       doc.enabled = false;
     }
 
@@ -164,6 +202,10 @@ router.post('/test', async (req, res, next) => {
       'Your free eye drop reminders are connected and working! Open DropTrack to log +1 drop.'
     );
 
+    doc.phone = saved.phone;
+    doc.apiKey = saved.apiKey;
+    doc.target = saved.target;
+    doc.botWebhookSecret = saved.botWebhookSecret;
     doc.lastSentAt = new Date();
     doc.lastStatus = 'sent';
     doc.lastError = '';
@@ -192,6 +234,66 @@ router.post('/check-now', async (req, res, next) => {
     const doc = await getOrCreateSettings(req.user._id);
     const result = await runReminderCheckForSettings(doc, new Date(), { force: true });
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/telegram/connect', async (req, res) => {
+  try {
+    const doc = await getOrCreateSettings(req.user._id);
+    const existing = decryptReminderSettings(doc);
+
+    // Save any newly typed token/chatId before registering webhook
+    doc.phone = existing.phone;
+    doc.apiKey =
+      req.body.apiKey && String(req.body.apiKey).trim()
+        ? String(req.body.apiKey).trim()
+        : existing.apiKey;
+    doc.target =
+      req.body.target !== undefined && String(req.body.target).trim() !== ''
+        ? String(req.body.target).trim()
+        : existing.target;
+    doc.botWebhookSecret = existing.botWebhookSecret || '';
+    if (typeof req.body.maskNamesInAlerts === 'boolean') {
+      doc.maskNamesInAlerts = req.body.maskNamesInAlerts;
+    }
+    await doc.save();
+
+    const forwardedProto = req.headers['x-forwarded-proto'];
+    const protocol = forwardedProto ? String(forwardedProto).split(',')[0].trim() : req.protocol;
+    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const inferredBase = host ? `${protocol}://${host}` : '';
+    const publicBaseUrl =
+      (req.body.publicBaseUrl && String(req.body.publicBaseUrl).trim()) ||
+      process.env.PUBLIC_APP_URL ||
+      inferredBase;
+
+    const result = await connectTelegramWebhook(doc, publicBaseUrl);
+    res.json({
+      ok: true,
+      ...result,
+      settings: {
+        ...toSafeReminderResponse(doc),
+        cronConfigured: Boolean(process.env.REMINDER_CRON_SECRET)
+      }
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Could not connect Telegram Secured Data Bot.' });
+  }
+});
+
+router.post('/telegram/disconnect', async (req, res, next) => {
+  try {
+    const doc = await getOrCreateSettings(req.user._id);
+    await disconnectTelegramWebhook(doc);
+    res.json({
+      ok: true,
+      settings: {
+        ...toSafeReminderResponse(doc),
+        cronConfigured: Boolean(process.env.REMINDER_CRON_SECRET)
+      }
+    });
   } catch (err) {
     next(err);
   }

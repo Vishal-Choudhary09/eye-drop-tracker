@@ -10,33 +10,24 @@ import {
   MessageSquare,
   Globe,
   RefreshCw,
-  Trash2
+  Trash2,
+  Bot,
+  Lock,
+  Unlink
 } from 'lucide-react';
 import { api } from '../api';
 
 const CHANNEL_OPTIONS = [
   {
-    id: 'ntfy',
-    name: 'ntfy Phone Push',
-    badge: '100% Free • Easiest',
-    icon: Bell,
-    desc: 'Zero account needed. Install the free ntfy app on Android/iPhone and subscribe to your private topic.',
-    steps: [
-      'Install the free ntfy app (Play Store / App Store).',
-      'Choose a secret topic name below (e.g. mydrops-9482x).',
-      'Tap "+" in ntfy app and subscribe to that exact topic.'
-    ]
-  },
-  {
     id: 'telegram',
-    name: 'Telegram Bot',
-    badge: '100% Free • Unlimited',
-    icon: Send,
-    desc: 'Instant sound notifications to your Telegram app with zero daily limits.',
+    name: 'Telegram Secured Bot',
+    badge: '2-Way Bot • Free Unlimited',
+    icon: Bot,
+    desc: 'Free encrypted 2-way data bot! Get alerts AND tap buttons or send /status, /drop 1, /undo 1, /encrypt right from Telegram.',
     steps: [
       'Message @BotFather on Telegram → send /newbot → copy Bot Token.',
-      'Message your new bot once, then get your Chat ID from @userinfobot.',
-      'Paste both below, save, and press Send Test Alert.'
+      'Message your new bot once, then get your numeric Chat ID from @userinfobot.',
+      'Paste both below, click Save, then click Connect 2-Way Secured Bot.'
     ]
   },
   {
@@ -44,11 +35,23 @@ const CHANNEL_OPTIONS = [
     name: 'WhatsApp (CallMeBot)',
     badge: 'Free Personal',
     icon: MessageSquare,
-    desc: 'Delivers free reminder messages straight to your own WhatsApp number.',
+    desc: 'Delivers free reminder messages straight to your own WhatsApp number (1-way alerts).',
     steps: [
-      'Save +34 644 51 95 23 in contacts and send: "I allow callmebot to send me messages"',
-      'Wait for the reply containing your personal API key.',
-      'Enter your phone with country code (e.g. 919876543210) and API key below.'
+      'Open callmebot.com to get the current active WhatsApp bot number and save it.',
+      'Send that contact: "I allow callmebot to send me messages"',
+      'Enter your phone (e.g. 919876543210) and the API key it replies with.'
+    ]
+  },
+  {
+    id: 'ntfy',
+    name: 'ntfy Phone Push',
+    badge: '100% Free • No Signup',
+    icon: Bell,
+    desc: 'Zero account needed. Install the free ntfy app on Android/iPhone and subscribe to your private topic.',
+    steps: [
+      'Install the free ntfy app (Play Store / App Store).',
+      'Choose a secret topic name below (e.g. mydrops-9482x).',
+      'Tap "+" in ntfy app and subscribe to that exact topic.'
     ]
   },
   {
@@ -60,13 +63,13 @@ const CHANNEL_OPTIONS = [
     steps: [
       'Enter your phone with country code (e.g. +919876543210).',
       'Leave API key blank to use the free 1 SMS/day "textbelt" tier.',
-      'For unlimited reminders, pick ntfy, Telegram, or WhatsApp above.'
+      'For unlimited free 2-way bot access, pick Telegram Secured Bot above.'
     ]
   },
   {
     id: 'browser',
     name: 'Browser Notification',
-    badge: '100% Free • No Setup',
+    badge: '100% Free • Instant',
     icon: Globe,
     desc: 'Shows alert popups on this device whenever DropTrack is open in a browser tab.',
     steps: [
@@ -88,11 +91,12 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [botBusy, setBotBusy] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
 
   const [enabled, setEnabled] = useState(false);
-  const [channel, setChannel] = useState('ntfy');
+  const [channel, setChannel] = useState('telegram');
   const [phone, setPhone] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [target, setTarget] = useState('');
@@ -100,10 +104,17 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
   const [phoneMasked, setPhoneMasked] = useState('');
   const [hasApiKey, setHasApiKey] = useState(false);
   const [apiKeyMasked, setApiKeyMasked] = useState('');
+  const [botConnected, setBotConnected] = useState(false);
+  const [botUsername, setBotUsername] = useState('');
+  const [botLastCommandAt, setBotLastCommandAt] = useState(null);
+  const [botBlockedAttempts, setBotBlockedAttempts] = useState(0);
+  const [maskNamesInAlerts, setMaskNamesInAlerts] = useState(false);
   const [dayStartHour, setDayStartHour] = useState(7);
   const [dayEndHour, setDayEndHour] = useState(22);
   const [cooldownMinutes, setCooldownMinutes] = useState(60);
-  const [timezoneOffsetMinutes, setTimezoneOffsetMinutes] = useState(() => -new Date().getTimezoneOffset());
+  const [timezoneOffsetMinutes, setTimezoneOffsetMinutes] = useState(
+    () => -new Date().getTimezoneOffset()
+  );
   const [lastSentAt, setLastSentAt] = useState(null);
   const [lastStatus, setLastStatus] = useState('idle');
   const [lastError, setLastError] = useState('');
@@ -111,6 +122,29 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
   const [browserPerm, setBrowserPerm] = useState(
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
+
+  function applySettings(res) {
+    setEnabled(Boolean(res.enabled));
+    setChannel(res.channel || 'telegram');
+    setTarget(res.target || '');
+    setHasPhone(Boolean(res.hasPhone));
+    setPhoneMasked(res.phoneMasked || '');
+    setHasApiKey(Boolean(res.hasApiKey));
+    setApiKeyMasked(res.apiKeyMasked || '');
+    setBotConnected(Boolean(res.botConnected));
+    setBotUsername(res.botUsername || '');
+    setBotLastCommandAt(res.botLastCommandAt || null);
+    setBotBlockedAttempts(res.botBlockedAttempts || 0);
+    setMaskNamesInAlerts(Boolean(res.maskNamesInAlerts));
+    setDayStartHour(res.dayStartHour ?? 7);
+    setDayEndHour(res.dayEndHour ?? 22);
+    setCooldownMinutes(res.cooldownMinutes ?? 60);
+    setTimezoneOffsetMinutes(res.timezoneOffsetMinutes ?? -new Date().getTimezoneOffset());
+    setLastSentAt(res.lastSentAt);
+    setLastStatus(res.lastStatus || 'idle');
+    setLastError(res.lastError || '');
+    setCronConfigured(Boolean(res.cronConfigured));
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -124,23 +158,7 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
     }
     api
       .getReminders()
-      .then((res) => {
-        setEnabled(Boolean(res.enabled));
-        setChannel(res.channel || 'ntfy');
-        setTarget(res.target || '');
-        setHasPhone(Boolean(res.hasPhone));
-        setPhoneMasked(res.phoneMasked || '');
-        setHasApiKey(Boolean(res.hasApiKey));
-        setApiKeyMasked(res.apiKeyMasked || '');
-        setDayStartHour(res.dayStartHour ?? 7);
-        setDayEndHour(res.dayEndHour ?? 22);
-        setCooldownMinutes(res.cooldownMinutes ?? 60);
-        setTimezoneOffsetMinutes(res.timezoneOffsetMinutes ?? -new Date().getTimezoneOffset());
-        setLastSentAt(res.lastSentAt);
-        setLastStatus(res.lastStatus || 'idle');
-        setLastError(res.lastError || '');
-        setCronConfigured(Boolean(res.cronConfigured));
-      })
+      .then(applySettings)
       .catch((err) => {
         setError(err.message || 'Could not load reminder settings.');
       })
@@ -158,6 +176,7 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
       phone: phone.trim(),
       apiKey: apiKey.trim(),
       target: target.trim(),
+      maskNamesInAlerts,
       dayStartHour: Number(dayStartHour),
       dayEndHour: Number(dayEndHour),
       cooldownMinutes: Number(cooldownMinutes),
@@ -194,16 +213,9 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
     setSaving(true);
     try {
       const res = await api.updateReminders(buildPayload());
-      setHasPhone(Boolean(res.hasPhone));
-      setPhoneMasked(res.phoneMasked || '');
-      setHasApiKey(Boolean(res.hasApiKey));
-      setApiKeyMasked(res.apiKeyMasked || '');
-      setTarget(res.target || '');
+      applySettings(res);
       setPhone('');
       setApiKey('');
-      setLastSentAt(res.lastSentAt);
-      setLastStatus(res.lastStatus || 'idle');
-      setLastError(res.lastError || '');
       setFeedback('Reminder settings saved (encrypted in MongoDB).');
       onSaved?.(res);
       onNotify?.('Reminder settings saved!');
@@ -211,6 +223,51 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
       setError(err.message || 'Could not save reminder settings.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleConnectBot() {
+    setError('');
+    setFeedback('');
+    setBotBusy(true);
+    try {
+      const res = await api.connectTelegramBot({
+        apiKey: apiKey.trim(),
+        target: target.trim(),
+        maskNamesInAlerts
+      });
+      if (res.settings) {
+        applySettings(res.settings);
+        onSaved?.(res.settings);
+      }
+      setApiKey('');
+      setFeedback(
+        `Secured Data Bot connected${res.botUsername ? ` (@${res.botUsername})` : ''}! Send /status on Telegram.`
+      );
+      onNotify?.('Secured Data Bot connected!');
+    } catch (err) {
+      setError(err.message || 'Could not connect Telegram bot.');
+    } finally {
+      setBotBusy(false);
+    }
+  }
+
+  async function handleDisconnectBot() {
+    if (!window.confirm('Disconnect the 2-way Telegram Secured Data Bot webhook?')) return;
+    setError('');
+    setFeedback('');
+    setBotBusy(true);
+    try {
+      const res = await api.disconnectTelegramBot();
+      if (res.settings) {
+        applySettings(res.settings);
+        onSaved?.(res.settings);
+      }
+      setFeedback('Telegram Secured Data Bot disconnected.');
+    } catch (err) {
+      setError(err.message || 'Could not disconnect bot.');
+    } finally {
+      setBotBusy(false);
     }
   }
 
@@ -275,21 +332,16 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
   }
 
   async function handleClearSecrets() {
-    if (!window.confirm('Clear saved phone number / API key / topic and disable reminders?')) return;
+    if (!window.confirm('Clear saved phone number / API key / bot secret and disable alerts?')) return;
     setSaving(true);
     setError('');
     setFeedback('');
     try {
       const res = await api.updateReminders({ clearSecrets: true });
-      setEnabled(false);
-      setHasPhone(false);
-      setPhoneMasked('');
-      setHasApiKey(false);
-      setApiKeyMasked('');
-      setTarget('');
+      applySettings(res);
       setPhone('');
       setApiKey('');
-      setFeedback('Saved reminder credentials cleared.');
+      setFeedback('Saved credentials cleared and bot disconnected.');
       onSaved?.(res);
     } catch (err) {
       setError(err.message || 'Could not clear settings.');
@@ -315,10 +367,10 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
             </div>
             <div>
               <h2 id="reminders-modal-title" className="text-lg font-bold leading-tight">
-                Free Mobile &amp; SMS Reminders
+                Alerts &amp; Secured Data Bot
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Get alerts when your eye drops are due
+                Free reminders + encrypted 2-way Telegram data bot
               </p>
             </div>
           </div>
@@ -333,25 +385,47 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
 
         {loading ? (
           <div className="py-12 text-center text-sm text-slate-500">
-            Loading reminder settings...
+            Loading reminder &amp; bot settings...
           </div>
         ) : (
           <form onSubmit={handleSave} className="mt-5 space-y-5">
-            {/* Enable toggle */}
-            <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer dark:border-slate-700 dark:bg-slate-800/70">
-              <div>
-                <div className="text-sm font-bold">Enable Automatic Reminders</div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  Reminds you automatically when any drop (8×, 4×, 3×) is due
+            {/* Enable + Privacy toggles */}
+            <div className="space-y-2">
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer dark:border-slate-700 dark:bg-slate-800/70">
+                <div>
+                  <div className="text-sm font-bold">Enable Automatic Reminders</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Reminds you automatically when any drop (8×, 4×, 3×) is due
+                  </div>
                 </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={enabled}
-                onChange={(e) => setEnabled(e.target.checked)}
-                className="h-5 w-5 accent-teal-600 rounded"
-              />
-            </label>
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(e) => setEnabled(e.target.checked)}
+                  className="h-5 w-5 accent-teal-600 rounded"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/50 px-4 py-2.5 cursor-pointer dark:border-emerald-800/60 dark:bg-emerald-950/30">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                      Privacy Mode (hide medicine names in alerts)
+                    </div>
+                    <div className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80">
+                      Sends &ldquo;Drop #1: 3/8 done&rdquo; instead of real prescription names
+                    </div>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={maskNamesInAlerts}
+                  onChange={(e) => setMaskNamesInAlerts(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600 rounded"
+                />
+              </label>
+            </div>
 
             {error && (
               <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
@@ -370,7 +444,7 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
             {/* Channel picker */}
             <div>
               <span className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
-                Choose Free Delivery Channel
+                Choose Channel
               </span>
               <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {CHANNEL_OPTIONS.map((opt) => {
@@ -439,30 +513,108 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
               )}
 
               {channel === 'telegram' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      Bot Token {hasApiKey && <span className="font-normal text-emerald-600">(Saved {apiKeyMasked})</span>}
-                    </label>
-                    <input
-                      type="password"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      placeholder={hasApiKey ? 'Leave blank to keep saved' : '123456:ABC-DEF...'}
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                    />
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Bot Token{' '}
+                        {hasApiKey && (
+                          <span className="font-normal text-emerald-600">(Saved {apiKeyMasked})</span>
+                        )}
+                      </label>
+                      <input
+                        type="password"
+                        value={apiKey}
+                        onChange={(e) => setApiKey(e.target.value)}
+                        placeholder={hasApiKey ? 'Leave blank to keep saved' : '123456:ABC-DEF...'}
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Authorized Chat ID
+                      </label>
+                      <input
+                        type="text"
+                        value={target}
+                        onChange={(e) => setTarget(e.target.value)}
+                        placeholder="e.g. 123456789"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      Telegram Chat ID
-                    </label>
-                    <input
-                      type="text"
-                      value={target}
-                      onChange={(e) => setTarget(e.target.value)}
-                      placeholder="e.g. 123456789"
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                    />
+
+                  {/* Secured 2-Way Data Bot Panel */}
+                  <div className="rounded-xl border border-teal-200/80 bg-white p-3.5 space-y-2.5 dark:border-teal-800/70 dark:bg-slate-900/80">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold">
+                        <Bot className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                        <span>2-Way Secured Data Bot</span>
+                        {botConnected ? (
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                            Connected {botUsername ? `@${botUsername}` : ''}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                            Not connected
+                          </span>
+                        )}
+                      </div>
+
+                      {botConnected ? (
+                        <button
+                          type="button"
+                          onClick={handleDisconnectBot}
+                          disabled={botBusy}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+                        >
+                          <Unlink className="h-3 w-3" />
+                          {botBusy ? 'Stopping...' : 'Disconnect'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleConnectBot}
+                          disabled={botBusy}
+                          className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-teal-700 disabled:opacity-60"
+                        >
+                          <Bot className="h-3.5 w-3.5" />
+                          {botBusy ? 'Connecting...' : 'Connect 2-Way Secured Bot'}
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Locked with an encrypted webhook secret token + strict Chat ID allowlist.
+                      Stranger messages are blocked silently.
+                    </p>
+
+                    <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                      {['/status', '/drop 1', '/undo 1', '/due', '/encrypt'].map((cmd) => (
+                        <span
+                          key={cmd}
+                          className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        >
+                          {cmd}
+                        </span>
+                      ))}
+                    </div>
+
+                    {botConnected && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
+                        <span>
+                          Last command:{' '}
+                          <strong>
+                            {botLastCommandAt
+                              ? new Date(botLastCommandAt).toLocaleString()
+                              : 'Waiting for first message'}
+                          </strong>
+                        </span>
+                        <span>
+                          Blocked unauthorized: <strong>{botBlockedAttempts}</strong>
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -471,7 +623,10 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      Phone Number {hasPhone && <span className="font-normal text-emerald-600">(Saved {phoneMasked})</span>}
+                      Phone Number{' '}
+                      {hasPhone && (
+                        <span className="font-normal text-emerald-600">(Saved {phoneMasked})</span>
+                      )}
                     </label>
                     <input
                       type="tel"
@@ -512,8 +667,7 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
               {channel === 'browser' && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Permission:{' '}
-                    <strong className="capitalize">{browserPerm}</strong>
+                    Permission: <strong className="capitalize">{browserPerm}</strong>
                   </span>
                   <button
                     type="button"
@@ -527,7 +681,7 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
 
               <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                Phone numbers, tokens &amp; topics are encrypted with AES-256-GCM in MongoDB.
+                Phone numbers, tokens, webhook secrets &amp; topics are encrypted with AES-256-GCM.
               </div>
             </div>
 
@@ -593,7 +747,7 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
                   <span className="ml-1 text-rose-600 dark:text-rose-400">({lastError})</span>
                 ) : null}
               </span>
-              {(hasPhone || hasApiKey || target) && (
+              {(hasPhone || hasApiKey || target || botConnected) && (
                 <button
                   type="button"
                   onClick={handleClearSecrets}
@@ -609,10 +763,12 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
             {channel !== 'browser' && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                 <strong>Free Render tip:</strong> Render free tier sleeps after 15 min idle.
-                To receive reminders on time 24/7, add a free 5-minute POST ping on{' '}
-                <strong>cron-job.org</strong> pointing to{' '}
-                <code className="break-all">/api/reminders/tick?secret=YOUR_REMINDER_CRON_SECRET</code>
-                {cronConfigured ? ' (secret already configured on server!).' : '.'}
+                To keep scheduled reminders firing on time, add a free 5-minute POST ping on{' '}
+                <strong>cron-job.org</strong> to{' '}
+                <code className="break-all">
+                  /api/reminders/tick?secret=YOUR_REMINDER_CRON_SECRET
+                </code>
+                {cronConfigured ? ' (secret already configured!).' : '.'}
               </p>
             )}
 

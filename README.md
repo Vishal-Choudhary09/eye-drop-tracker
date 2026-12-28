@@ -25,7 +25,8 @@ A secure, accessible **MERN stack** (MongoDB, Express, React, Node.js) web app t
 - **Next Drop Helper, History & Dark Mode**: Spacing estimate, 7/14/30-day completion chart & breakdown table, and dark mode for sensitive eyes.
 - **Free Phone / SMS Reminders**: Built-in **Alerts** modal supporting:
   - **ntfy.sh Phone Push** (100% free, unlimited, zero signup — recommended!)
-  - **Telegram Bot** (100% free, unlimited instant alerts)
+  - **Telegram Secured Data Bot (2-Way)** (100% free, unlimited — encrypted webhook secret token + strict owner Chat ID allowlist! Send `/status`, `/drop 1`, `/undo 1`, `/due`, `/encrypt` or tap inline buttons right inside Telegram)
+  - **Privacy Mode**: Optionally mask medicine names in outgoing alerts (`Drop #1: 3/8 done`).
   - **WhatsApp via CallMeBot** (free personal WhatsApp reminders)
   - **Carrier SMS via TextBelt** (1 free SMS/day with key `textbelt`, or paid key)
   - **Browser Notifications** (100% free popup alerts while tab is open)

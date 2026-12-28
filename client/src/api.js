@@ -143,5 +143,16 @@ export const api = {
   checkRemindersNow: () =>
     request('/api/reminders/check-now', {
       method: 'POST'
+    }),
+
+  connectTelegramBot: (payload) =>
+    request('/api/reminders/telegram/connect', {
+      method: 'POST',
+      body: JSON.stringify(payload || {})
+    }),
+
+  disconnectTelegramBot: () =>
+    request('/api/reminders/telegram/disconnect', {
+      method: 'POST'
     })
 };

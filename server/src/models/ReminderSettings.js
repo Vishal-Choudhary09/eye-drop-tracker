@@ -31,10 +31,36 @@ const reminderSettingsSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
-    // Encrypted at rest with AES-256-GCM (ntfy secret topic / Telegram chat ID)
+    // Encrypted at rest with AES-256-GCM (ntfy secret topic / authorized Telegram chat ID)
     target: {
       type: String,
       default: ''
+    },
+    // Encrypted at rest with AES-256-GCM (Telegram webhook X-Telegram-Bot-Api-Secret-Token)
+    botWebhookSecret: {
+      type: String,
+      default: ''
+    },
+    botConnected: {
+      type: Boolean,
+      default: false
+    },
+    botUsername: {
+      type: String,
+      default: ''
+    },
+    botLastCommandAt: {
+      type: Date,
+      default: null
+    },
+    botBlockedAttempts: {
+      type: Number,
+      default: 0
+    },
+    // Hide medicine names in outgoing alerts (shows "Drop #1", "Drop #2" for lock-screen privacy)
+    maskNamesInAlerts: {
+      type: Boolean,
+      default: false
     },
     // Offset east of UTC in minutes (India IST = +330)
     timezoneOffsetMinutes: {
@@ -90,6 +116,7 @@ reminderSettingsSchema.pre('save', function encryptReminderSecrets(next) {
     this.phone = encryptText(this.phone || '');
     this.apiKey = encryptText(this.apiKey || '');
     this.target = encryptText(this.target || '');
+    this.botWebhookSecret = encryptText(this.botWebhookSecret || '');
     next();
   } catch (err) {
     next(err);
@@ -103,7 +130,8 @@ function decryptReminderSettings(doc) {
     ...obj,
     phone: decryptText(obj.phone || ''),
     apiKey: decryptText(obj.apiKey || ''),
-    target: decryptText(obj.target || '')
+    target: decryptText(obj.target || ''),
+    botWebhookSecret: decryptText(obj.botWebhookSecret || '')
   };
 }
 
@@ -123,6 +151,11 @@ function toSafeReminderResponse(doc) {
     hasApiKey: Boolean(dec.apiKey),
     apiKeyMasked: maskSecret(dec.apiKey),
     target: dec.target || '',
+    botConnected: Boolean(dec.botConnected),
+    botUsername: dec.botUsername || '',
+    botLastCommandAt: dec.botLastCommandAt || null,
+    botBlockedAttempts: dec.botBlockedAttempts || 0,
+    maskNamesInAlerts: Boolean(dec.maskNamesInAlerts),
     timezoneOffsetMinutes: dec.timezoneOffsetMinutes,
     dayStartHour: dec.dayStartHour,
     dayEndHour: dec.dayEndHour,

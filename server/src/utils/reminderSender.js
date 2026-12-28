@@ -24,7 +24,7 @@ async function fetchWithTimeout(url, options = {}) {
   }
 }
 
-async function sendNotification(config, title, message) {
+async function sendNotification(config, title, message, options = {}) {
   const { channel, phone, apiKey, target } = config;
 
   if (channel === 'browser') {
@@ -62,13 +62,17 @@ async function sendNotification(config, title, message) {
     if (!CHAT_ID_REGEX.test(chatId)) {
       throw new Error('Invalid Telegram Chat ID (numbers only).');
     }
+    const body = {
+      chat_id: chatId,
+      text: `${title}\n\n${message}`
+    };
+    if (options.replyMarkup) {
+      body.reply_markup = options.replyMarkup;
+    }
     const res = await fetchWithTimeout(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: `${title}\n\n${message}`
-      })
+      body: JSON.stringify(body)
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
@@ -136,10 +140,11 @@ function computeLocalTimeInfo(nowDate, tzOffsetMinutes = 330) {
   };
 }
 
-function buildDueMessage(dueMeds) {
-  const lines = dueMeds.map(
-    (m) => `• ${m.name}: ${m.count}/${m.dailyTarget} done (${m.remaining} left)`
-  );
+function buildDueMessage(dueMeds, { maskNames = false } = {}) {
+  const lines = dueMeds.map((m, idx) => {
+    const label = maskNames ? `Drop #${m.index || idx + 1}` : m.name;
+    return `• ${label}: ${m.count}/${m.dailyTarget} done (${m.remaining} left)`;
+  });
   return `${lines.join('\n')}\nOpen DropTrack to tap +1 Drop Done.`;
 }
 
@@ -181,7 +186,8 @@ async function runReminderCheckForSettings(settingsDoc, nowDate = new Date(), { 
   const lastNotifiedMap = { ...(settingsDoc.lastNotifiedByMed || {}) };
   const dueMeds = [];
 
-  for (const med of medications) {
+  for (let i = 0; i < medications.length; i += 1) {
+    const med = medications[i];
     const medId = String(med._id);
     const medEntries = entriesByMed.get(medId) || [];
     const count = medEntries.length;
@@ -204,6 +210,7 @@ async function runReminderCheckForSettings(settingsDoc, nowDate = new Date(), { 
 
     dueMeds.push({
       id: medId,
+      index: i + 1,
       name: med.name,
       count,
       dailyTarget: med.dailyTarget,
@@ -215,14 +222,28 @@ async function runReminderCheckForSettings(settingsDoc, nowDate = new Date(), { 
     return { sent: false, reason: 'none_due', dueCount: 0 };
   }
 
+  const maskNames = Boolean(config.maskNamesInAlerts);
   const title =
     dueMeds.length === 1
-      ? `DropTrack: ${dueMeds[0].name} due`
+      ? `DropTrack: ${maskNames ? `Drop #${dueMeds[0].index}` : dueMeds[0].name} due`
       : `DropTrack: ${dueMeds.length} eye drops due`;
-  const message = buildDueMessage(dueMeds);
+  const message = buildDueMessage(dueMeds, { maskNames });
+
+  const replyMarkup =
+    config.channel === 'telegram' && config.botConnected
+      ? {
+          inline_keyboard: [
+            dueMeds.slice(0, 3).map((m) => ({
+              text: `+1 #${m.index}`,
+              callback_data: `drop:${m.id}`
+            })),
+            [{ text: '📊 Full Status', callback_data: 'status' }]
+          ]
+        }
+      : undefined;
 
   try {
-    await sendNotification(config, title, message);
+    await sendNotification(config, title, message, { replyMarkup });
     const isoNow = nowDate.toISOString();
     for (const m of dueMeds) {
       lastNotifiedMap[m.id] = isoNow;
