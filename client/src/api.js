@@ -145,6 +145,11 @@ export const api = {
       method: 'POST'
     }),
 
+  sendDailyTrackNow: () =>
+    request('/api/reminders/send-track', {
+      method: 'POST'
+    }),
+
   connectTelegramBot: (payload) =>
     request('/api/reminders/telegram/connect', {
       method: 'POST',

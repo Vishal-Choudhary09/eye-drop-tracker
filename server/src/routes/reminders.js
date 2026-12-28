@@ -259,10 +259,36 @@ router.post('/test', async (req, res, next) => {
   }
 });
 
+function inferAppUrl(req) {
+  if (process.env.PUBLIC_APP_URL) return process.env.PUBLIC_APP_URL;
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const protocol = forwardedProto ? String(forwardedProto).split(',')[0].trim() : req.protocol;
+  const host = req.headers['x-forwarded-host'] || req.get('host');
+  return host ? `${protocol}://${host}` : '';
+}
+
 router.post('/check-now', async (req, res, next) => {
   try {
     const doc = await getOrCreateSettings(req.user._id);
-    const result = await runReminderCheckForSettings(doc, new Date(), { force: true });
+    const result = await runReminderCheckForSettings(doc, new Date(), {
+      force: true,
+      sendFullTrack: false,
+      appUrl: inferAppUrl(req)
+    });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/send-track', async (req, res, next) => {
+  try {
+    const doc = await getOrCreateSettings(req.user._id);
+    const result = await runReminderCheckForSettings(doc, new Date(), {
+      force: true,
+      sendFullTrack: true,
+      appUrl: inferAppUrl(req)
+    });
     res.json(result);
   } catch (err) {
     next(err);

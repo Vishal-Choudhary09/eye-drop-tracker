@@ -18,7 +18,83 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function buildEmailHtml(title, message) {
+function buildEmailHtml(title, message, options = {}) {
+  const { report, appUrl } = options;
+
+  if (report) {
+    const renderRow = (m, badgeText, badgeBg, badgeColor) => `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #e2e8f0;">
+        <div style="font-size:14px;color:#0f172a;font-weight:600;">${escapeHtml(m.label)}</div>
+        <div style="font-size:12px;font-weight:700;background:${badgeBg};color:${badgeColor};padding:3px 8px;border-radius:999px;white-space:nowrap;">
+          ${escapeHtml(badgeText)}
+        </div>
+      </div>`;
+
+    const dueHtml = report.dueMeds.length > 0
+      ? `<div style="margin-bottom:14px;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:12px 14px;">
+           <div style="font-size:12px;font-weight:800;color:#b45309;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">
+             ⏰ Give Now (${report.dueMeds.length} ${report.dueMeds.length === 1 ? 'drop' : 'drops'})
+           </div>
+           ${report.dueMeds
+             .map((m) => renderRow(m, `${m.count}/${m.dailyTarget} • ${m.remaining} left`, '#fef3c7', '#92400e'))
+             .join('')}
+         </div>`
+      : '';
+
+    const upcomingHtml = report.upcomingMeds.length > 0
+      ? `<div style="margin-bottom:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;">
+           <div style="font-size:12px;font-weight:800;color:#334155;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">
+             🕒 Still Pending Later (${report.upcomingMeds.length} ${report.upcomingMeds.length === 1 ? 'drop' : 'drops'})
+           </div>
+           ${report.upcomingMeds
+             .map((m) => renderRow(m, `${m.count}/${m.dailyTarget} • next ${m.nextDueText}`, '#e2e8f0', '#334155'))
+             .join('')}
+         </div>`
+      : '';
+
+    const doneHtml = report.completedMeds.length > 0
+      ? `<div style="margin-bottom:14px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:12px 14px;">
+           <div style="font-size:12px;font-weight:800;color:#15803d;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">
+             ✅ Completed Today (${report.completedMeds.length})
+           </div>
+           ${report.completedMeds
+             .map((m) => renderRow(m, `${m.count}/${m.dailyTarget} done`, '#dcfce7', '#166534'))
+             .join('')}
+         </div>`
+      : '';
+
+    const openLinkHtml = appUrl
+      ? `<div style="margin-top:16px;text-align:center;">
+           <a href="${escapeHtml(appUrl)}" style="display:inline-block;background:#0d9488;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:10px 20px;border-radius:10px;">
+             Open DropTrack to Log +1 Drop
+           </a>
+         </div>`
+      : '';
+
+    return `<!doctype html>
+<html>
+  <body style="margin:0;padding:20px;background:#f1f5f9;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;">
+    <div style="max-width:500px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:22px;">
+      <div style="font-size:12px;font-weight:800;color:#0d9488;text-transform:uppercase;letter-spacing:0.05em;">
+        DropTrack Daily Track • ${escapeHtml(report.dateKey)}
+      </div>
+      <h2 style="margin:6px 0 12px;font-size:19px;color:#0f172a;">${escapeHtml(title)}</h2>
+      <div style="margin-bottom:14px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:12px 14px;font-size:13px;color:#115e59;">
+        <strong>Different drops still left:</strong> ${report.pendingDifferentDrops} of ${report.totalDifferentDrops}<br/>
+        <strong>Total doses remaining:</strong> ${report.totalRemaining} (${report.totalTaken}/${report.totalTarget} done today • ${report.percent}%)
+      </div>
+      ${dueHtml}
+      ${upcomingHtml}
+      ${doneHtml}
+      ${openLinkHtml}
+      <p style="margin:18px 0 0;font-size:11px;color:#64748b;text-align:center;">
+        Sent automatically by DropTrack • Data encrypted at rest with AES-256-GCM.
+      </p>
+    </div>
+  </body>
+</html>`;
+  }
+
   const lines = String(message || '')
     .split('\n')
     .filter(Boolean)
@@ -73,7 +149,10 @@ async function sendNotification(config, title, message, options = {}) {
     const hostLower = rawHost.toLowerCase();
     const rawKey = String(apiKey || process.env.RESEND_API_KEY || process.env.BREVO_API_KEY || process.env.SMTP_PASS || '').trim();
     const fromEmail = String(emailFrom || process.env.EMAIL_FROM || process.env.SMTP_USER || '').trim();
-    const html = buildEmailHtml(title, message);
+    const html = buildEmailHtml(title, message, {
+      report: options.report,
+      appUrl: options.appUrl
+    });
     const plainText = `${title}\n\n${message}`;
 
     if (!EMAIL_REGEX.test(to)) {
@@ -323,6 +402,15 @@ function computeLocalTimeInfo(nowDate, tzOffsetMinutes = 330) {
   };
 }
 
+function formatLocalClock(ms, tzOffsetMinutes = 330) {
+  const shifted = new Date(ms + tzOffsetMinutes * 60 * 1000);
+  const hh24 = shifted.getUTCHours();
+  const mm = String(shifted.getUTCMinutes()).padStart(2, '0');
+  const suffix = hh24 >= 12 ? 'PM' : 'AM';
+  const hh12 = hh24 % 12 === 0 ? 12 : hh24 % 12;
+  return `${hh12}:${mm} ${suffix}`;
+}
+
 function buildDueMessage(dueMeds, { maskNames = false } = {}) {
   const lines = dueMeds.map((m, idx) => {
     const label = maskNames ? `Drop #${m.index || idx + 1}` : m.name;
@@ -331,7 +419,148 @@ function buildDueMessage(dueMeds, { maskNames = false } = {}) {
   return `${lines.join('\n')}\nOpen DropTrack to tap +1 Drop Done.`;
 }
 
-async function runReminderCheckForSettings(settingsDoc, nowDate = new Date(), { force = false } = {}) {
+function buildDailyTrackReport({
+  medications,
+  entriesByMed,
+  dateKey,
+  nowDate,
+  tzOffsetMinutes = 330,
+  maskNames = false,
+  appUrl = ''
+}) {
+  const nowMs = nowDate.getTime();
+  const dueMeds = [];
+  const upcomingMeds = [];
+  const completedMeds = [];
+
+  let totalTaken = 0;
+  let totalTarget = 0;
+
+  for (let i = 0; i < medications.length; i += 1) {
+    const med = medications[i];
+    const medId = String(med._id);
+    const medEntries = entriesByMed.get(medId) || [];
+    const count = medEntries.length;
+    const remaining = Math.max(0, med.dailyTarget - count);
+    const label = maskNames ? `Drop #${i + 1} (${med.dailyTarget}x)` : med.name;
+
+    totalTaken += count;
+    totalTarget += med.dailyTarget;
+
+    if (count >= med.dailyTarget) {
+      completedMeds.push({
+        id: medId,
+        index: i + 1,
+        name: med.name,
+        label,
+        count,
+        dailyTarget: med.dailyTarget,
+        remaining: 0
+      });
+      continue;
+    }
+
+    const intervalHrs =
+      med.intervalHours && med.intervalHours > 0
+        ? med.intervalHours
+        : Math.max(0.5, Math.round((16 / med.dailyTarget) * 2) / 2);
+
+    const lastTakenMs = medEntries.length > 0 ? new Date(medEntries[0].takenAt).getTime() : null;
+    const nextDueMs = lastTakenMs !== null ? lastTakenMs + intervalHrs * 60 * 60 * 1000 : nowMs;
+    const isDue = lastTakenMs === null || nowMs >= nextDueMs;
+
+    const item = {
+      id: medId,
+      index: i + 1,
+      name: med.name,
+      label,
+      count,
+      dailyTarget: med.dailyTarget,
+      remaining,
+      nextDueMs,
+      nextDueText: lastTakenMs === null ? 'now' : formatLocalClock(nextDueMs, tzOffsetMinutes)
+    };
+
+    if (isDue) {
+      dueMeds.push(item);
+    } else {
+      upcomingMeds.push(item);
+    }
+  }
+
+  upcomingMeds.sort((a, b) => a.nextDueMs - b.nextDueMs);
+
+  const pendingDifferentDrops = dueMeds.length + upcomingMeds.length;
+  const totalRemaining = Math.max(0, totalTarget - totalTaken);
+  const percent = totalTarget > 0 ? Math.min(100, Math.round((totalTaken / totalTarget) * 100)) : 0;
+
+  let title;
+  if (dueMeds.length === 1) {
+    title = `Give ${dueMeds[0].label} now • ${pendingDifferentDrops} different ${
+      pendingDifferentDrops === 1 ? 'drop' : 'drops'
+    } left`;
+  } else if (dueMeds.length > 1) {
+    title = `Give ${dueMeds.length} drops now • ${pendingDifferentDrops} different drops left`;
+  } else if (pendingDifferentDrops > 0) {
+    title = `Daily Track: ${pendingDifferentDrops} different ${
+      pendingDifferentDrops === 1 ? 'drop' : 'drops'
+    } left (${totalRemaining} doses)`;
+  } else {
+    title = `All ${medications.length} eye drops completed today!`;
+  }
+
+  const lines = [
+    `Date: ${dateKey}`,
+    `Different drops left: ${pendingDifferentDrops} of ${medications.length}`,
+    `Total doses left: ${totalRemaining} (${totalTaken}/${totalTarget} done • ${percent}%)`
+  ];
+
+  if (dueMeds.length > 0) {
+    lines.push('', `GIVE NOW (${dueMeds.length}):`);
+    for (const m of dueMeds) {
+      lines.push(`• ${m.label}: ${m.count}/${m.dailyTarget} (${m.remaining} left)`);
+    }
+  }
+
+  if (upcomingMeds.length > 0) {
+    lines.push('', `STILL PENDING LATER (${upcomingMeds.length}):`);
+    for (const m of upcomingMeds) {
+      lines.push(`• ${m.label}: ${m.count}/${m.dailyTarget} — next at ${m.nextDueText}`);
+    }
+  }
+
+  if (completedMeds.length > 0) {
+    lines.push('', `COMPLETED TODAY (${completedMeds.length}):`);
+    for (const m of completedMeds) {
+      lines.push(`• ${m.label}: ${m.count}/${m.dailyTarget} ✓`);
+    }
+  }
+
+  if (appUrl) {
+    lines.push('', `Open DropTrack: ${appUrl}`);
+  }
+
+  return {
+    dateKey,
+    totalDifferentDrops: medications.length,
+    pendingDifferentDrops,
+    totalTaken,
+    totalTarget,
+    totalRemaining,
+    percent,
+    dueMeds,
+    upcomingMeds,
+    completedMeds,
+    title,
+    message: lines.join('\n')
+  };
+}
+
+async function runReminderCheckForSettings(
+  settingsDoc,
+  nowDate = new Date(),
+  { force = false, sendFullTrack = false, appUrl = '' } = {}
+) {
   const config = decryptReminderSettings(settingsDoc);
   if (!force && !config.enabled) {
     return { sent: false, reason: 'disabled', dueCount: 0 };
@@ -364,71 +593,61 @@ async function runReminderCheckForSettings(settingsDoc, nowDate = new Date(), { 
     entriesByMed.get(id).push(e);
   }
 
+  const resolvedAppUrl = appUrl || process.env.PUBLIC_APP_URL || '';
+  const report = buildDailyTrackReport({
+    medications,
+    entriesByMed,
+    dateKey,
+    nowDate,
+    tzOffsetMinutes: config.timezoneOffsetMinutes,
+    maskNames: Boolean(config.maskNamesInAlerts),
+    appUrl: resolvedAppUrl
+  });
+
   const nowMs = nowDate.getTime();
   const cooldownMs = Math.max(15, config.cooldownMinutes || 60) * 60 * 1000;
   const lastNotifiedMap = { ...(settingsDoc.lastNotifiedByMed || {}) };
-  const dueMeds = [];
 
-  for (let i = 0; i < medications.length; i += 1) {
-    const med = medications[i];
-    const medId = String(med._id);
-    const medEntries = entriesByMed.get(medId) || [];
-    const count = medEntries.length;
-    if (count >= med.dailyTarget) continue;
-
-    const intervalHrs =
-      med.intervalHours && med.intervalHours > 0
-        ? med.intervalHours
-        : Math.max(0.5, Math.round((16 / med.dailyTarget) * 2) / 2);
-
-    const lastTakenMs = medEntries.length > 0 ? new Date(medEntries[0].takenAt).getTime() : null;
-    const isDue = lastTakenMs === null || nowMs >= lastTakenMs + intervalHrs * 60 * 60 * 1000;
-    if (!isDue) continue;
-
-    const lastNotifiedIso = lastNotifiedMap[medId];
+  const notifyDueMeds = report.dueMeds.filter((m) => {
+    if (force || sendFullTrack) return true;
+    const lastNotifiedIso = lastNotifiedMap[m.id];
     const lastNotifiedMs = lastNotifiedIso ? new Date(lastNotifiedIso).getTime() : 0;
-    if (!force && nowMs - lastNotifiedMs < cooldownMs) {
-      continue;
-    }
+    return nowMs - lastNotifiedMs >= cooldownMs;
+  });
 
-    dueMeds.push({
-      id: medId,
-      index: i + 1,
-      name: med.name,
-      count,
-      dailyTarget: med.dailyTarget,
-      remaining: med.dailyTarget - count
-    });
+  if (!sendFullTrack && notifyDueMeds.length === 0) {
+    return {
+      sent: false,
+      reason: 'none_due',
+      dueCount: 0,
+      pendingDifferentDrops: report.pendingDifferentDrops,
+      totalRemaining: report.totalRemaining
+    };
   }
-
-  if (dueMeds.length === 0) {
-    return { sent: false, reason: 'none_due', dueCount: 0 };
-  }
-
-  const maskNames = Boolean(config.maskNamesInAlerts);
-  const title =
-    dueMeds.length === 1
-      ? `DropTrack: ${maskNames ? `Drop #${dueMeds[0].index}` : dueMeds[0].name} due`
-      : `DropTrack: ${dueMeds.length} eye drops due`;
-  const message = buildDueMessage(dueMeds, { maskNames });
 
   const replyMarkup =
     config.channel === 'telegram' && config.botConnected
       ? {
           inline_keyboard: [
-            dueMeds.slice(0, 3).map((m) => ({
-              text: `+1 #${m.index}`,
-              callback_data: `drop:${m.id}`
-            })),
+            (report.dueMeds.length > 0 ? report.dueMeds : report.upcomingMeds)
+              .slice(0, 3)
+              .map((m) => ({
+                text: `+1 #${m.index}`,
+                callback_data: `drop:${m.id}`
+              })),
             [{ text: '📊 Full Status', callback_data: 'status' }]
           ]
         }
       : undefined;
 
   try {
-    await sendNotification(config, title, message, { replyMarkup });
+    await sendNotification(config, report.title, report.message, {
+      replyMarkup,
+      report,
+      appUrl: resolvedAppUrl
+    });
     const isoNow = nowDate.toISOString();
-    for (const m of dueMeds) {
+    for (const m of notifyDueMeds) {
       lastNotifiedMap[m.id] = isoNow;
     }
     settingsDoc.lastNotifiedByMed = lastNotifiedMap;
@@ -437,12 +656,18 @@ async function runReminderCheckForSettings(settingsDoc, nowDate = new Date(), { 
     settingsDoc.lastStatus = 'sent';
     settingsDoc.lastError = '';
     await settingsDoc.save();
-    return { sent: true, dueCount: dueMeds.length, channel: config.channel };
+    return {
+      sent: true,
+      dueCount: report.dueMeds.length,
+      pendingDifferentDrops: report.pendingDifferentDrops,
+      totalRemaining: report.totalRemaining,
+      channel: config.channel
+    };
   } catch (err) {
     settingsDoc.lastStatus = 'error';
     settingsDoc.lastError = String(err.message || 'Send failed').slice(0, 240);
     await settingsDoc.save();
-    return { sent: false, reason: 'send_error', error: err.message, dueCount: dueMeds.length };
+    return { sent: false, reason: 'send_error', error: err.message, dueCount: report.dueMeds.length };
   }
 }
 
@@ -488,6 +713,7 @@ module.exports = {
   buildEmailHtml,
   computeLocalTimeInfo,
   buildDueMessage,
+  buildDailyTrackReport,
   runReminderCheckForSettings,
   runAllReminders,
   startReminderScheduler

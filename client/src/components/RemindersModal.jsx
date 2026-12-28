@@ -335,21 +335,23 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
     setFeedback('');
     setChecking(true);
     try {
-      const res = await api.checkRemindersNow();
+      const res = await api.sendDailyTrackNow();
       if (res.sent) {
-        setFeedback(`Sent reminder for ${res.dueCount} due drop(s)!`);
+        setFeedback(
+          `Sent full daily track! (${res.pendingDifferentDrops} different drop(s) still left, ${res.totalRemaining} doses remaining)`
+        );
         setLastStatus('sent');
         setLastSentAt(new Date().toISOString());
         setLastError('');
-      } else if (res.reason === 'none_due') {
-        setFeedback('No eye drops are overdue right now.');
+      } else if (res.reason === 'no_medications') {
+        setFeedback('No active eye drops added yet.');
       } else if (res.reason === 'browser_only') {
-        setFeedback('Browser mode checks automatically while this tab is open.');
+        setFeedback('Browser mode shows alerts automatically while this tab is open.');
       } else {
         setError(res.error || `Could not send (${res.reason}).`);
       }
     } catch (err) {
-      setError(err.message || 'Check failed.');
+      setError(err.message || 'Could not send daily track.');
     } finally {
       setChecking(false);
     }
@@ -1005,7 +1007,7 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
                     className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} />
-                    Check Due Now
+                    {checking ? 'Sending...' : 'Send Full Track Now'}
                   </button>
                 )}
               </div>
