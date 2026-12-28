@@ -11,7 +11,8 @@ import HistoryView from './components/HistoryView';
 import Toast from './components/Toast';
 import AuthScreen from './components/AuthScreen';
 import SecurityModal from './components/SecurityModal';
-import { getLocalDateKey, shiftDateKey } from './utils/time';
+import RemindersModal from './components/RemindersModal';
+import { getLocalDateKey, shiftDateKey, getNextDueInfo } from './utils/time';
 
 const EMPTY_SUMMARY = {
   totalTaken: 0,
@@ -58,6 +59,9 @@ export default function App() {
   const [dropModal, setDropModal] = useState({ open: false, initial: null });
   const [pastModal, setPastModal] = useState({ open: false, med: null });
   const [securityOpen, setSecurityOpen] = useState(false);
+  const [remindersOpen, setRemindersOpen] = useState(false);
+  const [reminderConfig, setReminderConfig] = useState(null);
+  const browserNotifiedRef = useRef({});
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
 
@@ -146,8 +150,62 @@ export default function App() {
   useEffect(() => {
     if (authState.authenticated) {
       fetchDaily(dateKey);
+      api
+        .getReminders()
+        .then((res) => setReminderConfig(res))
+        .catch(() => {});
+    } else {
+      setReminderConfig(null);
     }
   }, [authState.authenticated, dateKey, fetchDaily]);
+
+  // Trigger browser popup notifications while tab is open when Browser channel is enabled
+  useEffect(() => {
+    if (
+      !authState.authenticated ||
+      !reminderConfig?.enabled ||
+      reminderConfig.channel !== 'browser' ||
+      typeof Notification === 'undefined' ||
+      Notification.permission !== 'granted'
+    ) {
+      return;
+    }
+
+    const todayStr = getLocalDateKey();
+    if (daily.dateKey !== todayStr) return;
+
+    const nowDate = new Date(nowMs);
+    const localHour = nowDate.getHours();
+    if (localHour < (reminderConfig.dayStartHour ?? 7) || localHour >= (reminderConfig.dayEndHour ?? 22)) {
+      return;
+    }
+
+    const cooldownMs = Math.max(15, reminderConfig.cooldownMinutes ?? 60) * 60 * 1000;
+    const dueMeds = daily.medications.filter((med) => {
+      if (med.completed) return false;
+      const due = getNextDueInfo(med, nowMs, true);
+      if (!due || (due.state !== 'due' && due.state !== 'overdue')) return false;
+      const lastNotified = browserNotifiedRef.current[med._id] || 0;
+      return nowMs - lastNotified >= cooldownMs;
+    });
+
+    if (dueMeds.length === 0) return;
+
+    for (const m of dueMeds) {
+      browserNotifiedRef.current[m._id] = nowMs;
+    }
+
+    new Notification(
+      dueMeds.length === 1
+        ? `DropTrack: ${dueMeds[0].name} due`
+        : `DropTrack: ${dueMeds.length} eye drops due`,
+      {
+        body: dueMeds
+          .map((m) => `${m.name}: ${m.count}/${m.dailyTarget} done`)
+          .join(' • ')
+      }
+    );
+  }, [authState.authenticated, reminderConfig, daily, nowMs]);
 
   async function handleLogin(creds) {
     const res = await api.login(creds);
@@ -167,6 +225,9 @@ export default function App() {
       // ignore logout network errors
     }
     setSecurityOpen(false);
+    setRemindersOpen(false);
+    setReminderConfig(null);
+    browserNotifiedRef.current = {};
     setDaily({
       dateKey: getLocalDateKey(),
       summary: EMPTY_SUMMARY,
@@ -379,6 +440,8 @@ export default function App() {
         syncStatus={syncStatus}
         onOpenAdd={() => setDropModal({ open: true, initial: null })}
         onOpenSecurity={() => setSecurityOpen(true)}
+        onOpenReminders={() => setRemindersOpen(true)}
+        remindersEnabled={Boolean(reminderConfig?.enabled)}
       />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 space-y-6">
@@ -524,6 +587,13 @@ export default function App() {
         user={authState.user}
         onClose={() => setSecurityOpen(false)}
         onLogout={handleLogout}
+        onNotify={showToast}
+      />
+
+      <RemindersModal
+        open={remindersOpen}
+        onClose={() => setRemindersOpen(false)}
+        onSaved={(cfg) => setReminderConfig(cfg)}
         onNotify={showToast}
       />
 

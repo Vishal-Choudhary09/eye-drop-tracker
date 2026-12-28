@@ -123,5 +123,25 @@ export const api = {
         dateKey
       )}`,
       { method: 'DELETE' }
-    )
+    ),
+
+  // Reminders
+  getReminders: () => request('/api/reminders'),
+
+  updateReminders: (payload) =>
+    request('/api/reminders', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }),
+
+  testReminder: (payload) =>
+    request('/api/reminders/test', {
+      method: 'POST',
+      body: JSON.stringify(payload || {})
+    }),
+
+  checkRemindersNow: () =>
+    request('/api/reminders/check-now', {
+      method: 'POST'
+    })
 };

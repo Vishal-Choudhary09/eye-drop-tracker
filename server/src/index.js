@@ -12,6 +12,7 @@ require('dotenv').config({ path: path.resolve(__dirname, '../../../.env') });
 const { connectDB, getDbState } = require('./config/db');
 const { resolveEncryptionKey, resolveSessionSecret } = require('./utils/crypto');
 const { ensureSingleAdminUser } = require('./utils/adminSetup');
+const { startReminderScheduler } = require('./utils/reminderSender');
 const { mongoSanitizeMiddleware, apiLimiter, authLimiter } = require('./middleware/security');
 const { requireAuth } = require('./middleware/auth');
 
@@ -20,6 +21,7 @@ const securityRouter = require('./routes/security');
 const medicationsRouter = require('./routes/medications');
 const entriesRouter = require('./routes/entries');
 const statsRouter = require('./routes/stats');
+const remindersRouter = require('./routes/reminders');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
@@ -94,11 +96,12 @@ app.use('/api', apiLimiter, (_req, res, next) => {
   next();
 });
 
-// All data routes require a valid signed session
+// All data routes require a valid signed session (reminders route handles its own auth + cron tick secret)
 app.use('/api/security', requireAuth, securityRouter);
 app.use('/api/medications', requireAuth, medicationsRouter);
 app.use('/api/entries', requireAuth, entriesRouter);
 app.use('/api/stats', requireAuth, statsRouter);
+app.use('/api/reminders', remindersRouter);
 
 // Serve built React app in production (or whenever client/dist exists)
 const clientDistPath = path.resolve(__dirname, '../../client/dist');
@@ -145,6 +148,7 @@ async function start() {
 
     await connectDB();
     await ensureSingleAdminUser();
+    startReminderScheduler();
     const server = app.listen(PORT, () => {
       console.log(
         `[server] Encrypted server listening on http://localhost:${PORT} (${isProd ? 'production' : 'development'})`

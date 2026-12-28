@@ -23,6 +23,14 @@ A secure, accessible **MERN stack** (MongoDB, Express, React, Node.js) web app t
 - **Daily Frequency Presets (`8×`, `4×`, `3×`, or custom)**: Visual dose pips (e.g., `3 / 8`, `2 / 4`, `1 / 3`) and remaining count for today.
 - **Undo & Missed Entry Editing**: Undo from the toast or card, add past-time drops with notes, or edit/delete entries in **Entry Log**.
 - **Next Drop Helper, History & Dark Mode**: Spacing estimate, 7/14/30-day completion chart & breakdown table, and dark mode for sensitive eyes.
+- **Free Phone / SMS Reminders**: Built-in **Alerts** modal supporting:
+  - **ntfy.sh Phone Push** (100% free, unlimited, zero signup — recommended!)
+  - **Telegram Bot** (100% free, unlimited instant alerts)
+  - **WhatsApp via CallMeBot** (free personal WhatsApp reminders)
+  - **Carrier SMS via TextBelt** (1 free SMS/day with key `textbelt`, or paid key)
+  - **Browser Notifications** (100% free popup alerts while tab is open)
+  - All saved phone numbers, API keys, and topics are **encrypted with AES-256-GCM** in MongoDB.
+  - On Render free tier, add a free 5-minute POST ping on [cron-job.org](https://cron-job.org) to `https://YOUR-APP.onrender.com/api/reminders/tick?secret=<REMINDER_CRON_SECRET>` so reminders fire even when Render would otherwise sleep.
 
 ## Quick Start (Local)
 

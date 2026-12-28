@@ -10,7 +10,8 @@ import {
   CalendarDays,
   ListChecks,
   BarChart3,
-  ShieldCheck
+  ShieldCheck,
+  Bell
 } from 'lucide-react';
 
 export default function Header({
@@ -20,7 +21,9 @@ export default function Header({
   onToggleDark,
   syncStatus,
   onOpenAdd,
-  onOpenSecurity
+  onOpenSecurity,
+  onOpenReminders,
+  remindersEnabled
 }) {
   const tabs = [
     { id: 'today', label: 'Daily Drops', icon: CalendarDays },
@@ -106,6 +109,23 @@ export default function Header({
             >
               <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">Add Drop</span>
+            </button>
+
+            <button
+              onClick={onOpenReminders}
+              aria-label="Free reminders and SMS alerts"
+              title="Free Phone / SMS Reminders"
+              className={`relative flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition ${
+                remindersEnabled
+                  ? 'border-teal-200/80 bg-teal-50/80 text-teal-700 hover:bg-teal-100 dark:border-teal-800/70 dark:bg-teal-950/60 dark:text-teal-300'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              <Bell className="h-4 w-4" />
+              <span className="hidden lg:inline">Alerts</span>
+              {remindersEnabled && (
+                <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-teal-500 ring-2 ring-white dark:ring-slate-900" />
+              )}
             </button>
 
             <button

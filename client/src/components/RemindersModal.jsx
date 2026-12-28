@@ -1,0 +1,666 @@
+import React, { useEffect, useState } from 'react';
+import {
+  X,
+  Bell,
+  Send,
+  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
+  Smartphone,
+  MessageSquare,
+  Globe,
+  RefreshCw,
+  Trash2
+} from 'lucide-react';
+import { api } from '../api';
+
+const CHANNEL_OPTIONS = [
+  {
+    id: 'ntfy',
+    name: 'ntfy Phone Push',
+    badge: '100% Free • Easiest',
+    icon: Bell,
+    desc: 'Zero account needed. Install the free ntfy app on Android/iPhone and subscribe to your private topic.',
+    steps: [
+      'Install the free ntfy app (Play Store / App Store).',
+      'Choose a secret topic name below (e.g. mydrops-9482x).',
+      'Tap "+" in ntfy app and subscribe to that exact topic.'
+    ]
+  },
+  {
+    id: 'telegram',
+    name: 'Telegram Bot',
+    badge: '100% Free • Unlimited',
+    icon: Send,
+    desc: 'Instant sound notifications to your Telegram app with zero daily limits.',
+    steps: [
+      'Message @BotFather on Telegram → send /newbot → copy Bot Token.',
+      'Message your new bot once, then get your Chat ID from @userinfobot.',
+      'Paste both below, save, and press Send Test Alert.'
+    ]
+  },
+  {
+    id: 'whatsapp',
+    name: 'WhatsApp (CallMeBot)',
+    badge: 'Free Personal',
+    icon: MessageSquare,
+    desc: 'Delivers free reminder messages straight to your own WhatsApp number.',
+    steps: [
+      'Save +34 644 51 95 23 in contacts and send: "I allow callmebot to send me messages"',
+      'Wait for the reply containing your personal API key.',
+      'Enter your phone with country code (e.g. 919876543210) and API key below.'
+    ]
+  },
+  {
+    id: 'textbelt',
+    name: 'Carrier SMS (TextBelt)',
+    badge: '1 Free SMS / day',
+    icon: Smartphone,
+    desc: 'Real carrier SMS. Uses TextBelt free tier (1 SMS/day with key "textbelt") or your own paid key.',
+    steps: [
+      'Enter your phone with country code (e.g. +919876543210).',
+      'Leave API key blank to use the free 1 SMS/day "textbelt" tier.',
+      'For unlimited reminders, pick ntfy, Telegram, or WhatsApp above.'
+    ]
+  },
+  {
+    id: 'browser',
+    name: 'Browser Notification',
+    badge: '100% Free • No Setup',
+    icon: Globe,
+    desc: 'Shows alert popups on this device whenever DropTrack is open in a browser tab.',
+    steps: [
+      'Click "Allow Browser Alerts" below if prompted.',
+      'Keep DropTrack open in a pinned tab on your phone or laptop.'
+    ]
+  }
+];
+
+function formatHour(h) {
+  const hr = h % 24;
+  if (hr === 0) return '12:00 AM';
+  if (hr === 12) return '12:00 PM';
+  return hr < 12 ? `${hr}:00 AM` : `${hr - 12}:00 PM`;
+}
+
+export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+
+  const [enabled, setEnabled] = useState(false);
+  const [channel, setChannel] = useState('ntfy');
+  const [phone, setPhone] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [target, setTarget] = useState('');
+  const [hasPhone, setHasPhone] = useState(false);
+  const [phoneMasked, setPhoneMasked] = useState('');
+  const [hasApiKey, setHasApiKey] = useState(false);
+  const [apiKeyMasked, setApiKeyMasked] = useState('');
+  const [dayStartHour, setDayStartHour] = useState(7);
+  const [dayEndHour, setDayEndHour] = useState(22);
+  const [cooldownMinutes, setCooldownMinutes] = useState(60);
+  const [timezoneOffsetMinutes, setTimezoneOffsetMinutes] = useState(() => -new Date().getTimezoneOffset());
+  const [lastSentAt, setLastSentAt] = useState(null);
+  const [lastStatus, setLastStatus] = useState('idle');
+  const [lastError, setLastError] = useState('');
+  const [cronConfigured, setCronConfigured] = useState(false);
+  const [browserPerm, setBrowserPerm] = useState(
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    setFeedback('');
+    setPhone('');
+    setApiKey('');
+    setLoading(true);
+    if (typeof Notification !== 'undefined') {
+      setBrowserPerm(Notification.permission);
+    }
+    api
+      .getReminders()
+      .then((res) => {
+        setEnabled(Boolean(res.enabled));
+        setChannel(res.channel || 'ntfy');
+        setTarget(res.target || '');
+        setHasPhone(Boolean(res.hasPhone));
+        setPhoneMasked(res.phoneMasked || '');
+        setHasApiKey(Boolean(res.hasApiKey));
+        setApiKeyMasked(res.apiKeyMasked || '');
+        setDayStartHour(res.dayStartHour ?? 7);
+        setDayEndHour(res.dayEndHour ?? 22);
+        setCooldownMinutes(res.cooldownMinutes ?? 60);
+        setTimezoneOffsetMinutes(res.timezoneOffsetMinutes ?? -new Date().getTimezoneOffset());
+        setLastSentAt(res.lastSentAt);
+        setLastStatus(res.lastStatus || 'idle');
+        setLastError(res.lastError || '');
+        setCronConfigured(Boolean(res.cronConfigured));
+      })
+      .catch((err) => {
+        setError(err.message || 'Could not load reminder settings.');
+      })
+      .finally(() => setLoading(false));
+  }, [open]);
+
+  if (!open) return null;
+
+  const activeChannel = CHANNEL_OPTIONS.find((c) => c.id === channel) || CHANNEL_OPTIONS[0];
+
+  function buildPayload(extra = {}) {
+    return {
+      enabled,
+      channel,
+      phone: phone.trim(),
+      apiKey: apiKey.trim(),
+      target: target.trim(),
+      dayStartHour: Number(dayStartHour),
+      dayEndHour: Number(dayEndHour),
+      cooldownMinutes: Number(cooldownMinutes),
+      timezoneOffsetMinutes: Number(timezoneOffsetMinutes),
+      ...extra
+    };
+  }
+
+  async function requestBrowserPermission() {
+    if (typeof Notification === 'undefined') {
+      setError('This browser does not support notifications.');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    setBrowserPerm(perm);
+    if (perm === 'granted') {
+      new Notification('DropTrack Alerts Enabled', {
+        body: 'You will get a popup here whenever an eye drop is due.'
+      });
+      setFeedback('Browser notifications allowed!');
+    } else {
+      setError('Browser notification permission was blocked.');
+    }
+  }
+
+  async function handleSave(e) {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    if (dayEndHour <= dayStartHour) {
+      setError('End hour must be after start hour.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await api.updateReminders(buildPayload());
+      setHasPhone(Boolean(res.hasPhone));
+      setPhoneMasked(res.phoneMasked || '');
+      setHasApiKey(Boolean(res.hasApiKey));
+      setApiKeyMasked(res.apiKeyMasked || '');
+      setTarget(res.target || '');
+      setPhone('');
+      setApiKey('');
+      setLastSentAt(res.lastSentAt);
+      setLastStatus(res.lastStatus || 'idle');
+      setLastError(res.lastError || '');
+      setFeedback('Reminder settings saved (encrypted in MongoDB).');
+      onSaved?.(res);
+      onNotify?.('Reminder settings saved!');
+    } catch (err) {
+      setError(err.message || 'Could not save reminder settings.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleTest() {
+    setError('');
+    setFeedback('');
+    if (channel === 'browser') {
+      if (typeof Notification === 'undefined') {
+        setError('This browser does not support notifications.');
+        return;
+      }
+      if (Notification.permission !== 'granted') {
+        await requestBrowserPermission();
+        return;
+      }
+      new Notification('DropTrack Test Reminder', {
+        body: 'Eye drop browser reminders are working!'
+      });
+      setFeedback('Test browser notification shown!');
+      return;
+    }
+    setTesting(true);
+    try {
+      const res = await api.testReminder(buildPayload());
+      setLastSentAt(res.lastSentAt);
+      setLastStatus('sent');
+      setLastError('');
+      setFeedback(`Test reminder sent via ${activeChannel.name}! Check your phone.`);
+      onNotify?.(`Test alert sent via ${activeChannel.name}!`);
+    } catch (err) {
+      setLastStatus('error');
+      setLastError(err.message || 'Test failed');
+      setError(err.message || 'Could not send test reminder.');
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  async function handleCheckNow() {
+    setError('');
+    setFeedback('');
+    setChecking(true);
+    try {
+      const res = await api.checkRemindersNow();
+      if (res.sent) {
+        setFeedback(`Sent reminder for ${res.dueCount} due drop(s)!`);
+        setLastStatus('sent');
+        setLastSentAt(new Date().toISOString());
+        setLastError('');
+      } else if (res.reason === 'none_due') {
+        setFeedback('No eye drops are overdue right now.');
+      } else if (res.reason === 'browser_only') {
+        setFeedback('Browser mode checks automatically while this tab is open.');
+      } else {
+        setError(res.error || `Could not send (${res.reason}).`);
+      }
+    } catch (err) {
+      setError(err.message || 'Check failed.');
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function handleClearSecrets() {
+    if (!window.confirm('Clear saved phone number / API key / topic and disable reminders?')) return;
+    setSaving(true);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await api.updateReminders({ clearSecrets: true });
+      setEnabled(false);
+      setHasPhone(false);
+      setPhoneMasked('');
+      setHasApiKey(false);
+      setApiKeyMasked('');
+      setTarget('');
+      setPhone('');
+      setApiKey('');
+      setFeedback('Saved reminder credentials cleared.');
+      onSaved?.(res);
+    } catch (err) {
+      setError(err.message || 'Could not clear settings.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="reminders-modal-title"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 animate-slideUp">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-50 text-teal-600 dark:bg-teal-950/70 dark:text-teal-300">
+              <Bell className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 id="reminders-modal-title" className="text-lg font-bold leading-tight">
+                Free Mobile &amp; SMS Reminders
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Get alerts when your eye drops are due
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close reminders modal"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="py-12 text-center text-sm text-slate-500">
+            Loading reminder settings...
+          </div>
+        ) : (
+          <form onSubmit={handleSave} className="mt-5 space-y-5">
+            {/* Enable toggle */}
+            <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer dark:border-slate-700 dark:bg-slate-800/70">
+              <div>
+                <div className="text-sm font-bold">Enable Automatic Reminders</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  Reminds you automatically when any drop (8×, 4×, 3×) is due
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+                className="h-5 w-5 accent-teal-600 rounded"
+              />
+            </label>
+
+            {error && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {feedback && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{feedback}</span>
+              </div>
+            )}
+
+            {/* Channel picker */}
+            <div>
+              <span className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                Choose Free Delivery Channel
+              </span>
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {CHANNEL_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = channel === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setChannel(opt.id);
+                        setError('');
+                        setFeedback('');
+                      }}
+                      className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                        active
+                          ? 'border-teal-500 bg-teal-50/70 ring-2 ring-teal-500/20 dark:bg-teal-950/50'
+                          : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Icon
+                        className={`h-4 w-4 mt-0.5 shrink-0 ${
+                          active ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold leading-snug">{opt.name}</div>
+                        <div
+                          className={`mt-0.5 inline-block text-[10px] font-semibold ${
+                            opt.id === 'textbelt'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {opt.badge}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Channel Setup Box */}
+            <div className="rounded-xl border border-slate-200/90 bg-slate-50/80 p-4 space-y-3 dark:border-slate-700 dark:bg-slate-800/40">
+              <p className="text-xs text-slate-600 dark:text-slate-300">{activeChannel.desc}</p>
+              <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                {activeChannel.steps.map((s, idx) => (
+                  <li key={idx}>{s}</li>
+                ))}
+              </ol>
+
+              {channel === 'ntfy' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Secret ntfy Topic Name
+                  </label>
+                  <input
+                    type="text"
+                    value={target}
+                    onChange={(e) => setTarget(e.target.value)}
+                    placeholder="e.g. droptrack-vishal-9482"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </div>
+              )}
+
+              {channel === 'telegram' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Bot Token {hasApiKey && <span className="font-normal text-emerald-600">(Saved {apiKeyMasked})</span>}
+                    </label>
+                    <input
+                      type="password"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder={hasApiKey ? 'Leave blank to keep saved' : '123456:ABC-DEF...'}
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Telegram Chat ID
+                    </label>
+                    <input
+                      type="text"
+                      value={target}
+                      onChange={(e) => setTarget(e.target.value)}
+                      placeholder="e.g. 123456789"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(channel === 'whatsapp' || channel === 'textbelt') && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Phone Number {hasPhone && <span className="font-normal text-emerald-600">(Saved {phoneMasked})</span>}
+                    </label>
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder={
+                        hasPhone
+                          ? 'Leave blank to keep saved'
+                          : channel === 'textbelt'
+                          ? '+919876543210'
+                          : '919876543210'
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      {channel === 'whatsapp' ? 'CallMeBot API Key' : 'TextBelt Key (Optional)'}{' '}
+                      {hasApiKey && <span className="font-normal text-emerald-600">(Saved)</span>}
+                    </label>
+                    <input
+                      type="password"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder={
+                        channel === 'textbelt'
+                          ? 'Blank = free 1 SMS/day'
+                          : hasApiKey
+                          ? 'Leave blank to keep saved'
+                          : 'Enter CallMeBot key'
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {channel === 'browser' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Permission:{' '}
+                    <strong className="capitalize">{browserPerm}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={requestBrowserPermission}
+                    className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-700"
+                  >
+                    Allow Browser Alerts
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                Phone numbers, tokens &amp; topics are encrypted with AES-256-GCM in MongoDB.
+              </div>
+            </div>
+
+            {/* Active hours & cooldown */}
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Start Time
+                </label>
+                <select
+                  value={dayStartHour}
+                  onChange={(e) => setDayStartHour(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
+                >
+                  {Array.from({ length: 18 }, (_, i) => i + 4).map((h) => (
+                    <option key={h} value={h}>
+                      {formatHour(h)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Stop Time
+                </label>
+                <select
+                  value={dayEndHour}
+                  onChange={(e) => setDayEndHour(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
+                >
+                  {Array.from({ length: 13 }, (_, i) => i + 12).map((h) => (
+                    <option key={h} value={h}>
+                      {formatHour(h)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Repeat Every
+                </label>
+                <select
+                  value={cooldownMinutes}
+                  onChange={(e) => setCooldownMinutes(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option value={30}>30 min</option>
+                  <option value={60}>1 hour</option>
+                  <option value={90}>1.5 hours</option>
+                  <option value={120}>2 hours</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Last status */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+              <span>
+                Last alert:{' '}
+                <strong>
+                  {lastSentAt ? new Date(lastSentAt).toLocaleString() : 'Never sent yet'}
+                </strong>
+                {lastStatus === 'error' && lastError ? (
+                  <span className="ml-1 text-rose-600 dark:text-rose-400">({lastError})</span>
+                ) : null}
+              </span>
+              {(hasPhone || hasApiKey || target) && (
+                <button
+                  type="button"
+                  onClick={handleClearSecrets}
+                  className="inline-flex items-center gap-1 text-rose-600 hover:underline dark:text-rose-400"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Clear saved
+                </button>
+              )}
+            </div>
+
+            {/* Render sleep note */}
+            {channel !== 'browser' && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                <strong>Free Render tip:</strong> Render free tier sleeps after 15 min idle.
+                To receive reminders on time 24/7, add a free 5-minute POST ping on{' '}
+                <strong>cron-job.org</strong> pointing to{' '}
+                <code className="break-all">/api/reminders/tick?secret=YOUR_REMINDER_CRON_SECRET</code>
+                {cronConfigured ? ' (secret already configured on server!).' : '.'}
+              </p>
+            )}
+
+            {/* Action buttons */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleTest}
+                  disabled={testing}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-bold text-teal-800 hover:bg-teal-100 disabled:opacity-60 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-200"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {testing ? 'Sending...' : 'Send Test Alert'}
+                </button>
+                {channel !== 'browser' && (
+                  <button
+                    type="button"
+                    onClick={handleCheckNow}
+                    disabled={checking}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} />
+                    Check Due Now
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-teal-700 disabled:opacity-60"
+                >
+                  {saving ? 'Saving...' : 'Save Reminders'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
