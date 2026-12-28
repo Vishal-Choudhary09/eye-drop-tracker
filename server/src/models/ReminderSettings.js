@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const { encryptText, decryptText } = require('../utils/crypto');
 
-const CHANNELS = ['ntfy', 'telegram', 'whatsapp', 'textbelt', 'browser'];
+const CHANNELS = ['email', 'ntfy', 'telegram', 'whatsapp', 'textbelt', 'browser'];
 
 const reminderSettingsSchema = new mongoose.Schema(
   {
@@ -26,15 +26,30 @@ const reminderSettingsSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
-    // Encrypted at rest with AES-256-GCM (Telegram bot token / CallMeBot API key / TextBelt key)
+    // Encrypted at rest with AES-256-GCM (Telegram bot token / CallMeBot API key / TextBelt key / SMTP App Password)
     apiKey: {
       type: String,
       default: ''
     },
-    // Encrypted at rest with AES-256-GCM (ntfy secret topic / authorized Telegram chat ID)
+    // Encrypted at rest with AES-256-GCM (ntfy secret topic / authorized Telegram chat ID / recipient email)
     target: {
       type: String,
       default: ''
+    },
+    // Encrypted at rest with AES-256-GCM (SMTP sender email; defaults to recipient email for Gmail)
+    emailFrom: {
+      type: String,
+      default: ''
+    },
+    emailHost: {
+      type: String,
+      default: 'smtp.gmail.com'
+    },
+    emailPort: {
+      type: Number,
+      min: 1,
+      max: 65535,
+      default: 465
     },
     // Encrypted at rest with AES-256-GCM (Telegram webhook X-Telegram-Bot-Api-Secret-Token)
     botWebhookSecret: {
@@ -116,6 +131,7 @@ reminderSettingsSchema.pre('save', function encryptReminderSecrets(next) {
     this.phone = encryptText(this.phone || '');
     this.apiKey = encryptText(this.apiKey || '');
     this.target = encryptText(this.target || '');
+    this.emailFrom = encryptText(this.emailFrom || '');
     this.botWebhookSecret = encryptText(this.botWebhookSecret || '');
     next();
   } catch (err) {
@@ -131,6 +147,7 @@ function decryptReminderSettings(doc) {
     phone: decryptText(obj.phone || ''),
     apiKey: decryptText(obj.apiKey || ''),
     target: decryptText(obj.target || ''),
+    emailFrom: decryptText(obj.emailFrom || ''),
     botWebhookSecret: decryptText(obj.botWebhookSecret || '')
   };
 }
@@ -151,6 +168,9 @@ function toSafeReminderResponse(doc) {
     hasApiKey: Boolean(dec.apiKey),
     apiKeyMasked: maskSecret(dec.apiKey),
     target: dec.target || '',
+    emailFrom: dec.emailFrom || '',
+    emailHost: dec.emailHost || 'smtp.gmail.com',
+    emailPort: dec.emailPort || 465,
     botConnected: Boolean(dec.botConnected),
     botUsername: dec.botUsername || '',
     botLastCommandAt: dec.botLastCommandAt || null,

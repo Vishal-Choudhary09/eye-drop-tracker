@@ -13,11 +13,24 @@ import {
   Trash2,
   Bot,
   Lock,
-  Unlink
+  Unlink,
+  Mail
 } from 'lucide-react';
 import { api } from '../api';
 
 const CHANNEL_OPTIONS = [
+  {
+    id: 'email',
+    name: 'Email (Gmail / SMTP)',
+    badge: '100% Free • Very Reliable',
+    icon: Mail,
+    desc: 'Automatically sends formatted reminder emails when any eye drop is due. Works free forever with Gmail App Password.',
+    steps: [
+      'Open Google Account → Security → turn ON 2-Step Verification.',
+      'Search "App passwords" → create one named "DropTrack" → copy the 16-letter code.',
+      'Enter your email + that 16-letter App Password below, Save, and Send Test Alert.'
+    ]
+  },
   {
     id: 'telegram',
     name: 'Telegram Secured Bot',
@@ -100,6 +113,10 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
   const [phone, setPhone] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [target, setTarget] = useState('');
+  const [emailFrom, setEmailFrom] = useState('');
+  const [emailHost, setEmailHost] = useState('smtp.gmail.com');
+  const [emailPort, setEmailPort] = useState(465);
+  const [smtpEnvConfigured, setSmtpEnvConfigured] = useState(false);
   const [hasPhone, setHasPhone] = useState(false);
   const [phoneMasked, setPhoneMasked] = useState('');
   const [hasApiKey, setHasApiKey] = useState(false);
@@ -127,6 +144,10 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
     setEnabled(Boolean(res.enabled));
     setChannel(res.channel || 'telegram');
     setTarget(res.target || '');
+    setEmailFrom(res.emailFrom || '');
+    setEmailHost(res.emailHost || 'smtp.gmail.com');
+    setEmailPort(res.emailPort || 465);
+    setSmtpEnvConfigured(Boolean(res.smtpEnvConfigured));
     setHasPhone(Boolean(res.hasPhone));
     setPhoneMasked(res.phoneMasked || '');
     setHasApiKey(Boolean(res.hasApiKey));
@@ -176,6 +197,9 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
       phone: phone.trim(),
       apiKey: apiKey.trim(),
       target: target.trim(),
+      emailFrom: emailFrom.trim(),
+      emailHost: emailHost.trim() || 'smtp.gmail.com',
+      emailPort: Number(emailPort) || 465,
       maskNamesInAlerts,
       dayStartHour: Number(dayStartHour),
       dayEndHour: Number(dayEndHour),
@@ -496,6 +520,88 @@ export default function RemindersModal({ open, onClose, onSaved, onNotify }) {
                   <li key={idx}>{s}</li>
                 ))}
               </ol>
+
+              {channel === 'email' && (
+                <div className="space-y-3">
+                  {smtpEnvConfigured && (
+                    <div className="rounded-lg bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      Server SMTP credentials detected in environment variables — just enter recipient email below!
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Send Reminder To (Email)
+                      </label>
+                      <input
+                        type="email"
+                        value={target}
+                        onChange={(e) => setTarget(e.target.value)}
+                        placeholder="you@gmail.com"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Gmail App Password{' '}
+                        {hasApiKey && (
+                          <span className="font-normal text-emerald-600">(Saved {apiKeyMasked})</span>
+                        )}
+                      </label>
+                      <input
+                        type="password"
+                        value={apiKey}
+                        onChange={(e) => setApiKey(e.target.value)}
+                        placeholder={
+                          hasApiKey
+                            ? 'Leave blank to keep saved'
+                            : '16-char App Password'
+                        }
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-1">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Sender Email (optional)
+                      </label>
+                      <input
+                        type="email"
+                        value={emailFrom}
+                        onChange={(e) => setEmailFrom(e.target.value)}
+                        placeholder="Same as above"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        SMTP Host
+                      </label>
+                      <input
+                        type="text"
+                        value={emailHost}
+                        onChange={(e) => setEmailHost(e.target.value)}
+                        placeholder="smtp.gmail.com"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Port
+                      </label>
+                      <input
+                        type="number"
+                        value={emailPort}
+                        onChange={(e) => setEmailPort(e.target.value)}
+                        placeholder="465"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {channel === 'ntfy' && (
                 <div>

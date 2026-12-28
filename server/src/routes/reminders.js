@@ -83,12 +83,17 @@ async function getOrCreateSettings(userId) {
   return doc;
 }
 
+function isSmtpEnvConfigured() {
+  return Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+}
+
 router.get('/', async (req, res, next) => {
   try {
     const doc = await getOrCreateSettings(req.user._id);
     res.json({
       ...toSafeReminderResponse(doc),
-      cronConfigured: Boolean(process.env.REMINDER_CRON_SECRET)
+      cronConfigured: Boolean(process.env.REMINDER_CRON_SECRET),
+      smtpEnvConfigured: isSmtpEnvConfigured()
     });
   } catch (err) {
     next(err);
@@ -106,6 +111,9 @@ router.put('/', async (req, res, next) => {
       phone,
       apiKey,
       target,
+      emailFrom,
+      emailHost,
+      emailPort,
       maskNamesInAlerts,
       timezoneOffsetMinutes,
       dayStartHour,
@@ -136,6 +144,18 @@ router.put('/', async (req, res, next) => {
     } else {
       doc.target = existing.target;
     }
+    if (emailFrom !== undefined) {
+      doc.emailFrom = String(emailFrom).trim();
+    } else {
+      doc.emailFrom = existing.emailFrom;
+    }
+    if (emailHost !== undefined) {
+      doc.emailHost = String(emailHost).trim() || 'smtp.gmail.com';
+    }
+    if (emailPort !== undefined) {
+      const p = Number(emailPort);
+      if (Number.isInteger(p) && p >= 1 && p <= 65535) doc.emailPort = p;
+    }
     doc.botWebhookSecret = existing.botWebhookSecret || '';
 
     // Allow explicit clearing when requested
@@ -143,6 +163,7 @@ router.put('/', async (req, res, next) => {
       doc.phone = '';
       doc.apiKey = '';
       doc.target = '';
+      doc.emailFrom = '';
       doc.botWebhookSecret = '';
       doc.botConnected = false;
       doc.botUsername = '';
@@ -175,7 +196,8 @@ router.put('/', async (req, res, next) => {
 
     res.json({
       ...toSafeReminderResponse(doc),
-      cronConfigured: Boolean(process.env.REMINDER_CRON_SECRET)
+      cronConfigured: Boolean(process.env.REMINDER_CRON_SECRET),
+      smtpEnvConfigured: isSmtpEnvConfigured()
     });
   } catch (err) {
     next(err);
@@ -193,7 +215,14 @@ router.post('/test', async (req, res, next) => {
       apiKey: req.body.apiKey && String(req.body.apiKey).trim() ? String(req.body.apiKey).trim() : saved.apiKey,
       target: req.body.target !== undefined && String(req.body.target).trim() !== ''
         ? String(req.body.target).trim()
-        : saved.target
+        : saved.target,
+      emailFrom: req.body.emailFrom !== undefined && String(req.body.emailFrom).trim() !== ''
+        ? String(req.body.emailFrom).trim()
+        : saved.emailFrom,
+      emailHost: req.body.emailHost && String(req.body.emailHost).trim()
+        ? String(req.body.emailHost).trim()
+        : saved.emailHost,
+      emailPort: req.body.emailPort ? Number(req.body.emailPort) : saved.emailPort
     };
 
     const result = await sendNotification(
@@ -205,6 +234,7 @@ router.post('/test', async (req, res, next) => {
     doc.phone = saved.phone;
     doc.apiKey = saved.apiKey;
     doc.target = saved.target;
+    doc.emailFrom = saved.emailFrom;
     doc.botWebhookSecret = saved.botWebhookSecret;
     doc.lastSentAt = new Date();
     doc.lastStatus = 'sent';

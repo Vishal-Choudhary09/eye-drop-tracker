@@ -1,3 +1,4 @@
+const nodemailer = require('nodemailer');
 const DropMedication = require('../models/DropMedication');
 const DropEntry = require('../models/DropEntry');
 const { ReminderSettings, decryptReminderSettings } = require('../models/ReminderSettings');
@@ -7,6 +8,41 @@ const FETCH_TIMEOUT_MS = 10000;
 const TOPIC_REGEX = /^[A-Za-z0-9_-]{4,64}$/;
 const TELEGRAM_TOKEN_REGEX = /^[0-9]+:[A-Za-z0-9_-]{20,}$/;
 const CHAT_ID_REGEX = /^-?[0-9]+$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildEmailHtml(title, message) {
+  const lines = String(message || '')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => `<p style="margin:6px 0;color:#1e293b;font-size:15px;">${escapeHtml(line)}</p>`)
+    .join('');
+
+  return `<!doctype html>
+<html>
+  <body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;">
+    <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;">
+      <div style="font-size:13px;font-weight:700;color:#0d9488;text-transform:uppercase;letter-spacing:0.05em;">
+        DropTrack Reminder
+      </div>
+      <h2 style="margin:8px 0 16px;font-size:20px;color:#0f172a;">${escapeHtml(title)}</h2>
+      <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:14px 16px;">
+        ${lines}
+      </div>
+      <p style="margin:18px 0 0;font-size:12px;color:#64748b;">
+        Sent automatically by DropTrack • Data encrypted at rest with AES-256-GCM.
+      </p>
+    </div>
+  </body>
+</html>`;
+}
 
 function sanitizePhone(raw, { withPlus = false } = {}) {
   const digits = String(raw || '').replace(/[^0-9]/g, '');
@@ -25,10 +61,61 @@ async function fetchWithTimeout(url, options = {}) {
 }
 
 async function sendNotification(config, title, message, options = {}) {
-  const { channel, phone, apiKey, target } = config;
+  const { channel, phone, apiKey, target, emailFrom, emailHost, emailPort } = config;
 
   if (channel === 'browser') {
     return { ok: true, channel: 'browser', skippedServerSend: true };
+  }
+
+  if (channel === 'email') {
+    const to = String(target || '').trim();
+    if (!EMAIL_REGEX.test(to)) {
+      throw new Error('Enter a valid recipient email address (e.g. you@gmail.com).');
+    }
+
+    const host = String(emailHost || process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+    const port = Number(emailPort || process.env.SMTP_PORT || 465);
+    const user = String(emailFrom || process.env.SMTP_USER || to).trim();
+    const pass = String(apiKey || process.env.SMTP_PASS || '').replace(/\s+/g, '');
+    const fromAddr = String(process.env.EMAIL_FROM || user).trim();
+
+    if (!EMAIL_REGEX.test(user)) {
+      throw new Error('Enter a valid sender email address (e.g. your Gmail).');
+    }
+    if (!pass) {
+      throw new Error(
+        'SMTP / Gmail App Password is required. Generate a 16-character App Password in Google Account → Security.'
+      );
+    }
+
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure: port === 465,
+      auth: { user, pass },
+      connectionTimeout: FETCH_TIMEOUT_MS,
+      greetingTimeout: FETCH_TIMEOUT_MS,
+      socketTimeout: FETCH_TIMEOUT_MS
+    });
+
+    try {
+      await transporter.sendMail({
+        from: `"DropTrack" <${fromAddr}>`,
+        to,
+        subject: title,
+        text: `${title}\n\n${message}`,
+        html: buildEmailHtml(title, message)
+      });
+    } catch (err) {
+      const msg = String(err.message || 'SMTP send failed');
+      if (/535|invalid login|username and password/i.test(msg)) {
+        throw new Error(
+          'Email login failed. For Gmail, enable 2-Step Verification and use a 16-character App Password (not your regular password).'
+        );
+      }
+      throw new Error(`Email error: ${msg.slice(0, 160)}`);
+    }
+    return { ok: true, channel: 'email' };
   }
 
   if (channel === 'ntfy') {
@@ -302,6 +389,7 @@ function startReminderScheduler(intervalMs = 60 * 1000) {
 
 module.exports = {
   sendNotification,
+  buildEmailHtml,
   computeLocalTimeInfo,
   buildDueMessage,
   runReminderCheckForSettings,

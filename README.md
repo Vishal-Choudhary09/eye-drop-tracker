@@ -23,8 +23,9 @@ A secure, accessible **MERN stack** (MongoDB, Express, React, Node.js) web app t
 - **Daily Frequency Presets (`8×`, `4×`, `3×`, or custom)**: Visual dose pips (e.g., `3 / 8`, `2 / 4`, `1 / 3`) and remaining count for today.
 - **Undo & Missed Entry Editing**: Undo from the toast or card, add past-time drops with notes, or edit/delete entries in **Entry Log**.
 - **Next Drop Helper, History & Dark Mode**: Spacing estimate, 7/14/30-day completion chart & breakdown table, and dark mode for sensitive eyes.
-- **Free Phone / SMS Reminders**: Built-in **Alerts** modal supporting:
-  - **ntfy.sh Phone Push** (100% free, unlimited, zero signup — recommended!)
+- **Free Email / Phone / SMS Reminders**: Built-in **Alerts** modal supporting:
+  - **Email (Gmail / SMTP)** (100% free — sends automatic formatted HTML reminders using a 16-char Gmail App Password or any SMTP)
+  - **ntfy.sh Phone Push** (100% free, unlimited, zero signup)
   - **Telegram Secured Data Bot (2-Way)** (100% free, unlimited — encrypted webhook secret token + strict owner Chat ID allowlist! Send `/status`, `/drop 1`, `/undo 1`, `/due`, `/encrypt` or tap inline buttons right inside Telegram)
   - **Privacy Mode**: Optionally mask medicine names in outgoing alerts (`Drop #1: 3/8 done`).
   - **WhatsApp via CallMeBot** (free personal WhatsApp reminders)
